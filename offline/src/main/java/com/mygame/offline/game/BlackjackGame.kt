@@ -45,7 +45,7 @@ class BlackjackGame(random: Random = Random.Default) {
             dealerHand.add(deck.deal())
         }
         if (playerHand.isBlackjack() || dealerHand.isBlackjack()) {
-            playOut()
+            phase = Phase.DEALER_TURN
         }
     }
 
@@ -55,7 +55,7 @@ class BlackjackGame(random: Random = Random.Default) {
         check(phase == Phase.PLAYER_TURN) { "Сейчас нельзя взять карту" }
         val card = deck.deal()
         playerHand.add(card)
-        if (playerHand.isBust()) playOut()
+        if (playerHand.isBust()) phase = Phase.DEALER_TURN
         return card
     }
 
@@ -67,26 +67,31 @@ class BlackjackGame(random: Random = Random.Default) {
         bet *= 2
         val card = deck.deal()
         playerHand.add(card)
-        if (playerHand.isBust()) playOut() else playOut()
+        phase = Phase.DEALER_TURN
         return card
     }
 
     fun stand() {
         check(phase == Phase.PLAYER_TURN) { "Сейчас нельзя остановиться" }
-        playOut()
+        phase = Phase.DEALER_TURN
     }
 
-    private fun playOut() {
-        phase = Phase.DEALER_TURN
+    fun isRoundOver(): Boolean = phase == Phase.ROUND_OVER
+
+    fun playStep(): Boolean {
+        if (phase != Phase.DEALER_TURN) return false
         for (hand in botHandsInternal) {
-            while (hand.score() < 17) {
+            if (hand.score() < 17) {
                 hand.add(deck.deal())
+                return true
             }
         }
-        while (dealerHand.score() < 17) {
+        if (dealerHand.score() < 17) {
             dealerHand.add(deck.deal())
+            return true
         }
         finishRound()
+        return false
     }
 
     private fun finishRound() {

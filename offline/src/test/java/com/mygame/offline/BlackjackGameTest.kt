@@ -1,6 +1,7 @@
 package com.mygame.offline
 
 import com.mygame.offline.game.BlackjackGame
+import com.mygame.offline.game.Phase
 import com.mygame.offline.game.RoundResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,15 +16,21 @@ class BlackjackGameTest {
         override fun nextBits(bitCount: Int): Int = delegate.nextBits(bitCount)
     }
 
-    private fun playStraight(seed: Long, bet: Int): RoundResult {
-        val game = BlackjackGame(SeededRandom(seed))
-        game.deal(bet)
+    private fun playOut(game: BlackjackGame) {
         var guard = 0
-        while (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
-            if (game.playerHand.score() < 17) game.hit() else game.stand()
+        while (game.phase == Phase.DEALER_TURN) {
+            if (!game.playStep()) break
+            if (++guard > 40) break
+        }
+    }
+
+    private fun playHuman(game: BlackjackGame, threshold: Int = 17) {
+        var guard = 0
+        while (game.phase == Phase.PLAYER_TURN) {
+            if (game.playerHand.score() < threshold) game.hit() else game.stand()
             if (++guard > 20) break
         }
-        return game.result ?: throw AssertionError("Раунд не завершён")
+        playOut(game)
     }
 
     @Test
@@ -40,11 +47,12 @@ class BlackjackGameTest {
         val game = BlackjackGame(SeededRandom(2))
         game.deal(50)
         var guard = 0
-        while (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
+        while (game.phase == Phase.PLAYER_TURN) {
             if (!game.canHit()) break
             game.hit()
             if (++guard > 15) break
         }
+        playOut(game)
         if (game.playerHand.isBust()) {
             assertEquals(RoundResult.BUST, game.result)
         }
@@ -57,7 +65,7 @@ class BlackjackGameTest {
         var guard = 0
         while (seen.size < 52 && guard < 400) {
             guard++
-            if (game.phase != com.mygame.offline.game.Phase.PLAYER_TURN) {
+            if (game.phase != Phase.PLAYER_TURN) {
                 game = BlackjackGame(SeededRandom(guard.toLong()))
                 game.deal(10)
                 continue
@@ -73,11 +81,12 @@ class BlackjackGameTest {
         val game = BlackjackGame(SeededRandom(4))
         game.deal(10)
         var guard = 0
-        while (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
+        while (game.phase == Phase.PLAYER_TURN) {
             if (!game.canHit()) break
             game.hit()
             if (++guard > 20) break
         }
+        playOut(game)
         assertTrue("Счёт должен быть корректным", game.playerHand.score() > 0)
     }
 
@@ -87,6 +96,7 @@ class BlackjackGameTest {
         game.deal(40)
         if (game.canDouble()) {
             game.double()
+            playOut(game)
             assertTrue(game.bet == 80)
         }
     }
@@ -98,7 +108,10 @@ class BlackjackGameTest {
             RoundResult.BLACKJACK, RoundResult.BUST
         )
         for (seed in 0L..30L) {
-            val result = playStraight(seed, 10)
+            val game = BlackjackGame(SeededRandom(seed))
+            game.deal(10)
+            playHuman(game)
+            val result = game.result ?: throw AssertionError("Раунд не завершён")
             assertTrue(result in valid)
         }
     }
@@ -107,7 +120,7 @@ class BlackjackGameTest {
     fun cannotDealDuringRound() {
         val game = BlackjackGame(SeededRandom(6))
         game.deal(10)
-        if (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
+        if (game.phase == Phase.PLAYER_TURN) {
             assertFalse(game.canDeal())
         }
     }
@@ -116,13 +129,7 @@ class BlackjackGameTest {
     fun botsPlayAndReceiveResults() {
         val game = BlackjackGame(SeededRandom(42))
         game.deal(20, 2)
-        var guard = 0
-        while (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
-            if (!game.canHit()) break
-            game.hit()
-            if (++guard > 15) break
-        }
-        if (game.phase != com.mygame.offline.game.Phase.ROUND_OVER) game.stand()
+        playHuman(game, 17)
         assertEquals(2, game.botHands.size)
         assertEquals(2, game.botResults.size)
         assertTrue(game.botHands[0].cards.size >= 2)
@@ -141,8 +148,7 @@ class BlackjackGameTest {
     fun dealerDrawsUntilSeventeen() {
         val game = BlackjackGame(SeededRandom(77))
         game.deal(10, 1)
-        if (game.phase == com.mygame.offline.game.Phase.ROUND_OVER) return
-        game.stand()
+        playHuman(game, 17)
         assertTrue(game.dealerHand.score() >= 17)
     }
 
@@ -155,13 +161,20 @@ class BlackjackGameTest {
         for (seed in 0L..20L) {
             val game = BlackjackGame(SeededRandom(seed))
             game.deal(10, 2)
-            var guard = 0
-            while (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
-                if (game.playerHand.score() < 17) game.hit() else game.stand()
-                if (++guard > 20) break
-            }
-            if (game.phase != com.mygame.offline.game.Phase.ROUND_OVER) game.stand()
+            playHuman(game, 17)
             game.botResults.forEach { assertTrue(it in valid) }
         }
+    }
+
+    @Test
+    fun playStepDrawsOneCardAtATime() {
+        val game = BlackjackGame(SeededRandom(99))
+        game.deal(10, 2)
+        game.stand()
+        var steps = 0
+        while (game.playStep()) steps++
+        assertTrue("Ожидалась пошаговая раздача", steps >= 1)
+        assertEquals(Phase.ROUND_OVER, game.phase)
+        assertTrue(game.result != null)
     }
 }

@@ -2,6 +2,8 @@ package com.mygame.offline
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -19,6 +21,7 @@ class GameActivity : AppCompatActivity() {
     private val bank by lazy { LocalBank.get(this) }
     private val sound by lazy { SoundPlayer.get(this) }
     private val game = BlackjackGame()
+    private val handler = Handler(Looper.getMainLooper())
 
     private lateinit var tvBalance: TextView
     private lateinit var tvBet: TextView
@@ -41,7 +44,37 @@ class GameActivity : AppCompatActivity() {
     private var players = 1
     private var busy = false
 
+    private var revealOrder = listOf<Pair<Int, Int>>()
+    private var revealCount = 0
+
     private val botBalances = mutableListOf<Long>()
+
+    private val dealStep = object : Runnable {
+        override fun run() {
+            revealCount++
+            sound.play(SoundPlayer.FLIP)
+            if (revealCount >= revealOrder.size) {
+                onDealAnimationDone()
+            } else {
+                render()
+                handler.postDelayed(this, DEAL_STEP_MS)
+            }
+        }
+    }
+
+    private val playStep = object : Runnable {
+        override fun run() {
+            if (game.playStep()) {
+                sound.play(SoundPlayer.FLIP)
+                render()
+                handler.postDelayed(this, PLAY_STEP_MS)
+            } else {
+                busy = false
+                render()
+                settleRound()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -107,6 +140,11 @@ class GameActivity : AppCompatActivity() {
         render()
     }
 
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     private fun loadBots() {
         val prefs = getSharedPreferences("bots_prefs", MODE_PRIVATE)
         botBalances.clear()
@@ -140,27 +178,55 @@ class GameActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.not_enough_money, Toast.LENGTH_LONG).show()
             return
         }
-        busy = true
         val bots = players - 1
         game.deal(bet, bots)
-        busy = false
-        sound.play(SoundPlayer.FLIP)
+        revealOrder = buildRevealOrder(bots)
+        revealCount = 0
+        busy = true
         render()
-        if (game.phase == Phase.ROUND_OVER) settleRound()
+        handler.postDelayed(dealStep, DEAL_STEP_MS)
+    }
+
+    private fun buildRevealOrder(bots: Int): List<Pair<Int, Int>> {
+        val order = mutableListOf<Pair<Int, Int>>()
+        for (round in 0..1) {
+            order.add(Pair(0, round))
+            for (bot in 1..bots) order.add(Pair(bot, round))
+            order.add(Pair(-1, round))
+        }
+        return order
+    }
+
+    private fun onDealAnimationDone() {
+        busy = false
+        render()
+        if (game.phase == Phase.DEALER_TURN) {
+            startPlayAnimation()
+        }
+    }
+
+    private fun startPlayAnimation() {
+        if (game.isRoundOver()) {
+            settleRound()
+            return
+        }
+        busy = true
+        render()
+        handler.postDelayed(playStep, PLAY_STEP_MS)
     }
 
     private fun onHit() {
         if (!game.canHit()) return
         game.hit()
         sound.play(SoundPlayer.FLIP)
-        if (game.phase == Phase.ROUND_OVER) settleRound()
         render()
+        if (game.phase == Phase.DEALER_TURN) startPlayAnimation()
     }
 
     private fun onStand() {
         if (!game.canHit()) return
         game.stand()
-        settleRound()
+        startPlayAnimation()
         render()
     }
 
@@ -172,12 +238,12 @@ class GameActivity : AppCompatActivity() {
         }
         game.double()
         sound.play(SoundPlayer.FLIP)
-        settleRound()
+        startPlayAnimation()
         render()
     }
 
     private fun settleRound() {
-        if (game.phase != Phase.ROUND_OVER) return
+        if (!game.isRoundOver()) return
         val payout = bank.settle(game.bet.toLong(), game.serverResult())
         applyBotResults()
         render()
@@ -246,6 +312,21 @@ class GameActivity : AppCompatActivity() {
         RoundResult.BUST -> getString(R.string.label_bust)
     }
 
+    private fun visibleCardCount(handIndex: Int): Int {
+        if (game.phase == Phase.BET || revealCount >= revealOrder.size) {
+            return when (handIndex) {
+                0 -> game.playerHand.cards.size
+                -1 -> game.dealerHand.cards.size
+                else -> game.botHands.getOrNull(handIndex - 1)?.cards?.size ?: 0
+            }
+        }
+        var count = 0
+        for (i in 0 until revealCount.coerceAtMost(revealOrder.size)) {
+            if (revealOrder[i].first == handIndex) count++
+        }
+        return count
+    }
+
     private fun render() {
         tvBalance.text = getString(R.string.balance_format, bank.balance)
         tvBet.text = getString(R.string.bet_format, bet)
@@ -257,11 +338,11 @@ class GameActivity : AppCompatActivity() {
         renderBots()
 
         dealerRow.removeAllViews()
-        game.dealerHand.cards.forEachIndexed { index, card ->
+        game.dealerHand.cards.take(visibleCardCount(-1)).forEachIndexed { index, card ->
             dealerRow.addView(makeCard(card, hideDealer(index)))
         }
         playerRow.removeAllViews()
-        game.playerHand.cards.forEach { card ->
+        game.playerHand.cards.take(visibleCardCount(0)).forEach { card ->
             playerRow.addView(makeCard(card, false))
         }
 
@@ -280,10 +361,10 @@ class GameActivity : AppCompatActivity() {
 
     private fun renderBots() {
         botsRow.removeAllViews()
-        val botCount = if (game.phase == Phase.BET || game.phase == Phase.ROUND_OVER) {
-            if (game.phase == Phase.BET || game.botHands.isEmpty()) players - 1 else game.botHands.size
-        } else {
-            game.botHands.size
+        val botCount = when {
+            game.phase == Phase.PLAYER_TURN || game.phase == Phase.BET ->
+                if (game.phase == Phase.BET || game.botHands.isEmpty()) players - 1 else game.botHands.size
+            else -> game.botHands.size
         }
         repeat(botCount) { index ->
             botsRow.addView(makeBotBlock(index))
@@ -296,31 +377,41 @@ class GameActivity : AppCompatActivity() {
         block.setPadding(0, 8, 0, 8)
 
         val hand = game.botHands.getOrNull(index)
-        val title = TextView(this)
         val balance = botBalances.getOrNull(index) ?: BOT_START_BALANCE
-        title.text = getString(
-            R.string.bot_title,
-            index + 1,
-            balance
-        ) + if (hand != null) " · " + getString(R.string.score_format, hand.score()) else ""
+        val title = TextView(this)
+        val visible = hand?.cards?.take(visibleCardCount(index + 1))?.size ?: 0
+        title.text = getString(R.string.bot_title, index + 1, balance) +
+            if (hand != null && visible > 0) {
+                " · " + getString(R.string.score_format, handScoreVisible(hand, visible))
+            } else {
+                ""
+            }
         title.setTextColor(resources.getColor(R.color.text_secondary, theme))
         title.textSize = 13f
         block.addView(title)
 
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        hand?.cards?.forEach { card ->
+        hand?.cards?.take(visible)?.forEach { card ->
             row.addView(makeCard(card, false))
         }
         block.addView(row)
         return block
     }
 
+    private fun handScoreVisible(hand: com.mygame.offline.game.Hand, visible: Int): Int {
+        val temp = com.mygame.offline.game.Hand()
+        hand.cards.take(visible).forEach { temp.add(it) }
+        return temp.score()
+    }
+
     private fun hideDealer(index: Int): Boolean =
-        game.phase == Phase.PLAYER_TURN && index == 1
+        (game.phase == Phase.PLAYER_TURN || game.phase == Phase.DEALER_TURN) && index == 1
 
     private fun dealerScoreText(): String =
-        if (game.phase == Phase.PLAYER_TURN && game.dealerHand.cards.size > 1) {
+        if ((game.phase == Phase.PLAYER_TURN || game.phase == Phase.DEALER_TURN) &&
+            game.dealerHand.cards.size > 1
+        ) {
             getString(R.string.score_format, game.dealerHand.cards[0].rank.value)
         } else {
             getString(R.string.score_format, game.dealerHand.score())
@@ -355,5 +446,7 @@ class GameActivity : AppCompatActivity() {
         private const val BOT_BET = 50
         private const val BOT_START_BALANCE = 1000L
         private const val KEY_PLAYERS = "players"
+        private const val DEAL_STEP_MS = 400L
+        private const val PLAY_STEP_MS = 600L
     }
 }
