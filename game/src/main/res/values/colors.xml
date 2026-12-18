@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="table_green">#1B5E20</color>
+    <color name="table_green_dark">#0D3B11</color>
+    <color name="chip_gold">#FFD54F</color>
+    <color name="white">#FFFFFF</color>
+    <color name="text_secondary">#B0BEC5</color>
+    <color name="bank_blue">#1565C0</color>
+    <color name="bank_blue_dark">#0D47A1</color>
+    <color name="transaction_positive">#2E7D32</color>
+    <color name="transaction_negative">#C62828</color>
+</resources>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MyGame" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/table_green_dark</item>
+        <item name="colorPrimaryDark">@color/table_green_dark</item>
+        <item name="colorAccent">@color/chip_gold</item>
+        <item name="android:windowBackground">@color/table_green</item>
+    </style>
+
+    <style name="Theme.MyBank" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/bank_blue_dark</item>
+        <item name="colorPrimaryDark">@color/bank_blue_dark</item>
+        <item name="colorAccent">@color/white</item>
+        <item name="android:windowBackground">@color/bank_blue</item>
+    </style>
+
+    <style name="SmallButton" parent="Widget.AppCompat.Button.Small">
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Блэкджек 21</string>
+    <string name="login_subtitle">Войдите в аккаунт онлайн-банка, чтобы играть на внутриигровую валюту</string>
+    <string name="hint_server">Адрес сервера банка (для эмулятора: http://10.0.2.2:8080)</string>
+    <string name="hint_username">Логин</string>
+    <string name="hint_password">Пароль</string>
+    <string name="btn_login">Войти</string>
+    <string name="btn_register">Регистрация</string>
+    <string name="btn_open_bank">Банк</string>
+    <string name="btn_logout">Выйти</string>
+    <string name="btn_deal">Раздать</string>
+    <string name="btn_hit">Ещё</string>
+    <string name="btn_stand">Хватит</string>
+    <string name="btn_double">Удвоить</string>
+    <string name="bet_minus">−</string>
+    <string name="bet_plus">+</string>
+    <string name="balance_format">Баланс: %1$d ₣</string>
+    <string name="bet_format">Ставка: %1$d ₣</string>
+    <string name="score_format">Очки: %1$d</string>
+    <string name="dealer_label">Дилер</string>
+    <string name="you_label">Вы</string>
+    <string name="status_place_bet">Сделайте ставку и нажмите «Раздать»</string>
+    <string name="status_your_turn">Ваш ход: Ещё или Хватит</string>
+    <string name="result_blackjack">Blackjack! Выигрыш 3 к 2!</string>
+    <string name="result_win">Вы выиграли!</string>
+    <string name="result_lose">Вы проиграли</string>
+    <string name="result_push">Ничья — ставка возвращена</string>
+    <string name="result_bust">Перебор!</string>
+    <string name="bank_app_not_installed">Приложение банка не установлено на этом устройстве</string>
+    <string name="retry">Повторить</string>
+</resources>

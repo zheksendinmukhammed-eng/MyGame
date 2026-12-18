@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Онлайн-банк</string>
+    <string name="login_subtitle">Счёт внутриигровой валюты для Блэкджек 21</string>
+    <string name="hint_server">Адрес сервера банка (для эмулятора: http://10.0.2.2:8080)</string>
+    <string name="hint_username">Логин</string>
+    <string name="hint_password">Пароль</string>
+    <string name="btn_login">Войти</string>
+    <string name="btn_register">Открыть счёт</string>
+    <string name="btn_logout">Выйти</string>
+    <string name="btn_deposit">Внести</string>
+    <string name="btn_withdraw">Вывести</string>
+    <string name="balance_format">%1$d ₣</string>
+    <string name="deposit_title">Внести валюту</string>
+    <string name="withdraw_title">Вывести валюту</string>
+    <string name="hint_amount">Сумма</string>
+    <string name="error_amount">Введите корректную сумму</string>
+    <string name="deposit_done">Внесено: %1$d ₣</string>
+    <string name="withdraw_done">Выведено: %1$d ₣</string>
+    <string name="transactions_title">История операций</string>
+    <string name="tx_deposit">Пополнение счёта</string>
+    <string name="tx_withdraw">Вывод средств</string>
+    <string name="tx_bonus">Приветственный бонус</string>
+    <string name="tx_game_win">Выигрыш в Блэкджек</string>
+    <string name="tx_game_blackjack">Blackjack! Выигрыш 3:2</string>
+    <string name="tx_game_push">Ничья, ставка возвращена</string>
+    <string name="tx_game_lose">Проигрыш ставки</string>
+</resources>
