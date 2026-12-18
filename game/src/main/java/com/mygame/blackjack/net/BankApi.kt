@@ -51,11 +51,28 @@ class BankApi(context: Context) {
     }
 
     fun register(username: String, password: String, onResult: (Session?, String?) -> Unit) {
-        post("/api/register", authJson(username, password), null, onResult)
+        post("/api/register", authJson(username, password), null) { balance, error ->
+            completeAuth(username, balance, error, onResult)
+        }
     }
 
     fun login(username: String, password: String, onResult: (Session?, String?) -> Unit) {
-        post("/api/login", authJson(username, password), null, onResult)
+        post("/api/login", authJson(username, password), null) { balance, error ->
+            completeAuth(username, balance, error, onResult)
+        }
+    }
+
+    private fun completeAuth(
+        username: String,
+        balance: Long?,
+        error: String?,
+        onResult: (Session?, String?) -> Unit
+    ) {
+        if (balance == null) {
+            onResult(null, error)
+        } else {
+            onResult(Session(token ?: "", username.trim(), balance), null)
+        }
     }
 
     fun refreshBalance(onResult: (Long?, String?) -> Unit) {
