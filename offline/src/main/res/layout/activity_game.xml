@@ -22,6 +22,14 @@
             android:textStyle="bold" />
 
         <Button
+            android:id="@+id/btnSound"
+            style="@style/SmallButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="@string/sound_icon_on" />
+
+        <Button
             android:id="@+id/btnBank"
             style="@style/SmallButton"
             android:layout_width="wrap_content"
@@ -37,6 +45,45 @@
         android:textColor="@color/chip_gold"
         android:textSize="24sp"
         android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingTop="4dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/players_label"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnPlayers1"
+            style="@style/SmallButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="@string/players_1" />
+
+        <Button
+            android:id="@+id/btnPlayers2"
+            style="@style/SmallButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="@string/players_2" />
+
+        <Button
+            android:id="@+id/btnPlayers3"
+            style="@style/SmallButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="@string/players_3" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -68,6 +115,14 @@
             android:layout_height="wrap_content"
             android:text="@string/bet_plus" />
     </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/botsRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp" />
 
     <TextView
         android:layout_width="wrap_content"

@@ -32,7 +32,7 @@ class BlackjackGameTest {
         game.deal(100)
         assertEquals(2, game.playerHand.cards.size)
         assertEquals(2, game.dealerHand.cards.size)
-        assertEquals(100, game.bet)
+        assertTrue(game.bet == 100)
     }
 
     @Test
@@ -58,7 +58,7 @@ class BlackjackGameTest {
         while (seen.size < 52 && guard < 400) {
             guard++
             if (game.phase != com.mygame.offline.game.Phase.PLAYER_TURN) {
-                game = BlackjackGame(SeededRandom(guard))
+                game = BlackjackGame(SeededRandom(guard.toLong()))
                 game.deal(10)
                 continue
             }
@@ -87,7 +87,7 @@ class BlackjackGameTest {
         game.deal(40)
         if (game.canDouble()) {
             game.double()
-            assertEquals(80, game.bet)
+            assertTrue(game.bet == 80)
         }
     }
 
@@ -109,6 +109,59 @@ class BlackjackGameTest {
         game.deal(10)
         if (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
             assertFalse(game.canDeal())
+        }
+    }
+
+    @Test
+    fun botsPlayAndReceiveResults() {
+        val game = BlackjackGame(SeededRandom(42))
+        game.deal(20, 2)
+        var guard = 0
+        while (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
+            if (!game.canHit()) break
+            game.hit()
+            if (++guard > 15) break
+        }
+        if (game.phase != com.mygame.offline.game.Phase.ROUND_OVER) game.stand()
+        assertEquals(2, game.botHands.size)
+        assertEquals(2, game.botResults.size)
+        assertTrue(game.botHands[0].cards.size >= 2)
+        assertTrue(game.botHands[1].cards.size >= 2)
+    }
+
+    @Test
+    fun soloGameHasNoBots() {
+        val game = BlackjackGame(SeededRandom(8))
+        game.deal(10, 0)
+        assertEquals(0, game.botHands.size)
+        assertEquals(0, game.botResults.size)
+    }
+
+    @Test
+    fun dealerDrawsUntilSeventeen() {
+        val game = BlackjackGame(SeededRandom(77))
+        game.deal(10, 1)
+        if (game.phase == com.mygame.offline.game.Phase.ROUND_OVER) return
+        game.stand()
+        assertTrue(game.dealerHand.score() >= 17)
+    }
+
+    @Test
+    fun botResultsAreValidForManySeeds() {
+        val valid = setOf(
+            RoundResult.WIN, RoundResult.LOSE, RoundResult.PUSH,
+            RoundResult.BLACKJACK, RoundResult.BUST
+        )
+        for (seed in 0L..20L) {
+            val game = BlackjackGame(SeededRandom(seed))
+            game.deal(10, 2)
+            var guard = 0
+            while (game.phase == com.mygame.offline.game.Phase.PLAYER_TURN) {
+                if (game.playerHand.score() < 17) game.hit() else game.stand()
+                if (++guard > 20) break
+            }
+            if (game.phase != com.mygame.offline.game.Phase.ROUND_OVER) game.stand()
+            game.botResults.forEach { assertTrue(it in valid) }
         }
     }
 }

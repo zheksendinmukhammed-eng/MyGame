@@ -42,4 +42,20 @@
     <string name="tx_game_lose">Проигрыш ставки</string>
     <string name="reset_confirm">Сбросить баланс до 1000 ₣ и очистить историю?</string>
     <string name="card_hidden">Закрытая карта</string>
+    <string name="players_label">Игроков:</string>
+    <string name="players_1">1</string>
+    <string name="players_2">2</string>
+    <string name="players_3">3</string>
+    <string name="sound_icon_on">🔊</string>
+    <string name="sound_icon_off">🔇</string>
+    <string name="sound_on">Звук включён</string>
+    <string name="sound_off">Звук выключен</string>
+    <string name="status_dealer">Боты и дилер играют…</string>
+    <string name="bot_title">Бот %1$d · %2$d ₣</string>
+    <string name="bot_result_line">Бот %1$d: %2$s (баланс %3$d ₣)</string>
+    <string name="label_blackjack">Blackjack</string>
+    <string name="label_win">выигрыш</string>
+    <string name="label_push">ничья</string>
+    <string name="label_lose">проигрыш</string>
+    <string name="label_bust">перебор</string>
 </resources>

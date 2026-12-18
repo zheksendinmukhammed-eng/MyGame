@@ -11,6 +11,9 @@ class BlackjackGame(random: Random = Random.Default) {
     private val deck = Deck(random)
     val playerHand = Hand()
     val dealerHand = Hand()
+    private val botHandsInternal = mutableListOf<Hand>()
+
+    val botHands: List<Hand> get() = botHandsInternal
 
     var phase: Phase = Phase.BET
         private set
@@ -18,22 +21,31 @@ class BlackjackGame(random: Random = Random.Default) {
         private set
     var result: RoundResult? = null
         private set
+    private val botResultsInternal = mutableListOf<RoundResult>()
+
+    val botResults: List<RoundResult> get() = botResultsInternal
 
     fun canDeal(): Boolean = phase == Phase.BET || phase == Phase.ROUND_OVER
 
-    fun deal(betAmount: Int) {
+    fun deal(betAmount: Int, bots: Int = 0) {
         require(betAmount > 0) { "Ставка должна быть больше нуля" }
+        require(bots in 0..MAX_BOTS) { "Неверное число ботов" }
         phase = Phase.PLAYER_TURN
         bet = betAmount
         result = null
         playerHand.cards.clear()
         dealerHand.cards.clear()
-        playerHand.add(deck.deal())
-        dealerHand.add(deck.deal())
-        playerHand.add(deck.deal())
-        dealerHand.add(deck.deal())
+        botHandsInternal.clear()
+        botResultsInternal.clear()
+        repeat(bots) { botHandsInternal.add(Hand()) }
+        repeat(bots) { botResultsInternal.add(RoundResult.PUSH) }
+        repeat(2) {
+            playerHand.add(deck.deal())
+            botHandsInternal.forEach { it.add(deck.deal()) }
+            dealerHand.add(deck.deal())
+        }
         if (playerHand.isBlackjack() || dealerHand.isBlackjack()) {
-            finishRound()
+            playOut()
         }
     }
 
@@ -43,7 +55,7 @@ class BlackjackGame(random: Random = Random.Default) {
         check(phase == Phase.PLAYER_TURN) { "Сейчас нельзя взять карту" }
         val card = deck.deal()
         playerHand.add(card)
-        if (playerHand.isBust()) finishRound()
+        if (playerHand.isBust()) playOut()
         return card
     }
 
@@ -55,17 +67,22 @@ class BlackjackGame(random: Random = Random.Default) {
         bet *= 2
         val card = deck.deal()
         playerHand.add(card)
-        if (playerHand.isBust()) finishRound() else dealerTurn()
+        if (playerHand.isBust()) playOut() else playOut()
         return card
     }
 
     fun stand() {
         check(phase == Phase.PLAYER_TURN) { "Сейчас нельзя остановиться" }
-        dealerTurn()
+        playOut()
     }
 
-    private fun dealerTurn() {
+    private fun playOut() {
         phase = Phase.DEALER_TURN
+        for (hand in botHandsInternal) {
+            while (hand.score() < 17) {
+                hand.add(deck.deal())
+            }
+        }
         while (dealerHand.score() < 17) {
             dealerHand.add(deck.deal())
         }
@@ -74,14 +91,20 @@ class BlackjackGame(random: Random = Random.Default) {
 
     private fun finishRound() {
         phase = Phase.ROUND_OVER
-        result = when {
-            playerHand.isBust() -> RoundResult.BUST
-            playerHand.isBlackjack() && !dealerHand.isBlackjack() -> RoundResult.BLACKJACK
-            dealerHand.isBust() -> RoundResult.WIN
-            playerHand.score() > dealerHand.score() -> RoundResult.WIN
-            playerHand.score() < dealerHand.score() -> RoundResult.LOSE
-            else -> RoundResult.PUSH
+        botResultsInternal.clear()
+        for (hand in botHandsInternal) {
+            botResultsInternal.add(handResult(hand))
         }
+        result = handResult(playerHand)
+    }
+
+    private fun handResult(hand: Hand): RoundResult = when {
+        hand.isBust() -> RoundResult.BUST
+        hand.isBlackjack() && !dealerHand.isBlackjack() -> RoundResult.BLACKJACK
+        dealerHand.isBust() -> RoundResult.WIN
+        hand.score() > dealerHand.score() -> RoundResult.WIN
+        hand.score() < dealerHand.score() -> RoundResult.LOSE
+        else -> RoundResult.PUSH
     }
 
     fun serverResult(): String = when (result) {
@@ -89,5 +112,9 @@ class BlackjackGame(random: Random = Random.Default) {
         RoundResult.WIN -> "win"
         RoundResult.PUSH -> "push"
         else -> "lose"
+    }
+
+    companion object {
+        const val MAX_BOTS = 2
     }
 }
