@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "MyGame"
 include(":game")
 include(":bank")
+include(":offline")

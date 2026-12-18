@@ -40,3 +40,9 @@ jobs:
         with:
           name: OnlineBank-debug-apk
           path: bank/build/outputs/apk/debug/*.apk
+
+      - name: Upload offline APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Blackjack21-offline-debug-apk
+          path: offline/build/outputs/apk/debug/*.apk

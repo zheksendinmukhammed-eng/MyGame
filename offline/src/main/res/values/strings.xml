@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Блэкджек 21 Оффлайн</string>
+    <string name="bank_title">Встроенный банк</string>
+    <string name="btn_bank">Банк</string>
+    <string name="btn_deposit">Внести</string>
+    <string name="btn_withdraw">Вывести</string>
+    <string name="btn_reset">Сброс</string>
+    <string name="bet_minus">−</string>
+    <string name="bet_plus">+</string>
+    <string name="dealer_label">Дилер</string>
+    <string name="you_label">Вы</string>
+    <string name="btn_deal">Раздать</string>
+    <string name="btn_hit">Ещё</string>
+    <string name="btn_stand">Хватит</string>
+    <string name="btn_double">Удвоить</string>
+    <string name="balance_format">Баланс: %1$d ₣</string>
+    <string name="bet_format">Ставка: %1$d ₣</string>
+    <string name="score_format">Очки: %1$d</string>
+    <string name="status_place_bet">Сделайте ставку и нажмите «Раздать»</string>
+    <string name="status_your_turn">Ваш ход: Ещё или Хватит</string>
+    <string name="result_blackjack">Blackjack! Выигрыш 3 к 2!</string>
+    <string name="result_win">Вы выиграли!</string>
+    <string name="result_lose">Вы проиграли</string>
+    <string name="result_push">Ничья — ставка возвращена</string>
+    <string name="result_bust">Перебор!</string>
+    <string name="payout_format">Выплата: %1$d ₣</string>
+    <string name="not_enough_money">Недостаточно средств — внесите валюту в банке</string>
+    <string name="not_enough_money_double">Недостаточно средств для удвоения</string>
+    <string name="deposit_title">Внести валюту</string>
+    <string name="withdraw_title">Вывести валюту</string>
+    <string name="hint_amount">Сумма</string>
+    <string name="error_amount">Введите корректную сумму</string>
+    <string name="deposit_done">Внесено: %1$d ₣</string>
+    <string name="withdraw_done">Выведено: %1$d ₣</string>
+    <string name="transactions_title">История операций</string>
+    <string name="tx_deposit">Пополнение счёта</string>
+    <string name="tx_withdraw">Вывод средств</string>
+    <string name="tx_game_win">Выигрыш в Блэкджек</string>
+    <string name="tx_game_blackjack">Blackjack! Выигрыш 3:2</string>
+    <string name="tx_game_push">Ничья, ставка возвращена</string>
+    <string name="tx_game_lose">Проигрыш ставки</string>
+    <string name="reset_confirm">Сбросить баланс до 1000 ₣ и очистить историю?</string>
+</resources>
