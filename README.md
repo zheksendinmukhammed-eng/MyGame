@@ -41,6 +41,13 @@ PORT=8080 node index.js
 
 ## Сборка приложений
 
+### Вариант 1 — автоматически (GitHub Actions)
+
+После слияния ветки CI собирает оба APK при каждом коммите в `main`:
+откройте вкладку **[Actions](https://github.com/zheksendinmukhammed-eng/MyGame/actions)** → последний запуск **Android build** → раздел **Artifacts** → скачайте `Blackjack21-debug-apk` и `OnlineBank-debug-apk`. Это debug-APK — устанавливаются напрямую на устройство (разрешите установку из неизвестных источников).
+
+### Вариант 2 — локально
+
 1. Откройте корень репозитория в **Android Studio**.
 2. Дождитесь синхронизации Gradle (нужен Android SDK 34).
 3. Соберите и установите оба модуля: `game` (Блэкджек 21) и `bank` (Онлайн-банк).

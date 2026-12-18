@@ -1,0 +1,42 @@
+name: Android build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build game APK
+        run: gradle :game:assembleDebug --no-daemon
+
+      - name: Build bank APK
+        run: gradle :bank:assembleDebug --no-daemon
+
+      - name: Upload game APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Blackjack21-debug-apk
+          path: game/build/outputs/apk/debug/*.apk
+
+      - name: Upload bank APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnlineBank-debug-apk
+          path: bank/build/outputs/apk/debug/*.apk
