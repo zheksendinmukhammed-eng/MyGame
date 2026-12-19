@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="purple_deep">#4B34D6</color>
+    <color name="purple">#6A4DF4</color>
+    <color name="purple_light">#9B7BFF</color>
+    <color name="bg">#F4F5FA</color>
+    <color name="white">#FFFFFF</color>
+    <color name="text_dark">#191C27</color>
+    <color name="text_grey">#8A8F9E</color>
+    <color name="green">#1FA85C</color>
+    <color name="red">#E8483F</color>
+    <color name="chip_purple">#EFEAFE</color>
+    <color name="divider">#ECECF2</color>
+</resources>
