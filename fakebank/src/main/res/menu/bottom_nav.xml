@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_home"
+        android:icon="@drawable/ic_nav_home"
+        android:title="Главная" />
+    <item
+        android:id="@+id/nav_rates"
+        android:icon="@drawable/ic_nav_rates"
+        android:title="Курс" />
+    <item
+        android:id="@+id/nav_convert"
+        android:icon="@drawable/ic_nav_convert"
+        android:title="Конвертер" />
+</menu>
