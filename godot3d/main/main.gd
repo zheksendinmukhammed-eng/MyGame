@@ -1,10 +1,21 @@
 extends Node3D
 
 const WORLD_HALF := 150.0
+const GRID := 121
+const WORLD_SIZE := 330.0
+const CELL := WORLD_SIZE / float(GRID - 1)
+const ORIGIN := -WORLD_SIZE / 2.0
+
 const PLAYER_SPEED := 6.0
 const JUMP_V := 9.0
 const GRAVITY := 24.0
 const CRYSTAL_TOTAL := 12
+const REACH := 9.0
+const EDIT_RADIUS := 5.0
+
+var heights := PackedFloat32Array()
+var terrain_mesh_inst: MeshInstance3D
+var terrain_col: CollisionShape3D
 
 var cam: Camera3D
 var cam_yaw := 0.0
@@ -17,7 +28,6 @@ var player_pos := Vector3.ZERO
 var vel_y := 0.0
 var grounded := true
 var walk_t := 0.0
-var moving := false
 
 var npcs := []
 var birds := []
@@ -29,25 +39,28 @@ var joy := Vector2.ZERO
 var move_touch := -1
 var look_touch := -1
 var look_last := Vector2.ZERO
-var started := false
 
 var joy_base: Control
 var joy_knob: Control
 var jump_btn: Control
+var action_buttons := {}
+var marker: MeshInstance3D
+var crosshair: Label
 var hint_label: Label
 var crystal_label: Label
 var win_label: Label
-var hint_pos := Vector2.ZERO
 
 var snd_music: AudioStreamPlayer
 var snd_pickup: AudioStreamPlayer
 var snd_jump: AudioStreamPlayer
 var snd_hello: AudioStreamPlayer
+var snd_dig: AudioStreamPlayer
+var snd_place: AudioStreamPlayer
 
 var rng := RandomNumberGenerator.new()
 
 
-func terrain_height(x: float, z: float) -> float:
+func _base_height(x: float, z: float) -> float:
 	return (
 		2.2 * sin(x * 0.045) * cos(z * 0.04)
 		+ 1.1 * sin(x * 0.1 + 1.3) * sin(z * 0.085 + 0.6)
@@ -55,10 +68,30 @@ func terrain_height(x: float, z: float) -> float:
 	)
 
 
+func terrain_height(x: float, z: float) -> float:
+	var fx := clampf((x - ORIGIN) / CELL, 0.0, GRID - 1.0)
+	var fz := clampf((z - ORIGIN) / CELL, 0.0, GRID - 1.0)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var ix2 := mini(ix + 1, GRID - 1)
+	var iz2 := mini(iz + 1, GRID - 1)
+	var h00 := heights[iz * GRID + ix]
+	var h10 := heights[iz * GRID + ix2]
+	var h01 := heights[iz2 * GRID + ix]
+	var h11 := heights[iz2 * GRID + ix2]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
 func _ready() -> void:
 	rng.randomize()
+	heights.resize(GRID * GRID)
+	for iz in GRID:
+		for ix in GRID:
+			heights[iz * GRID + ix] = _base_height(ORIGIN + ix * CELL, ORIGIN + iz * CELL)
 	_build_environment()
-	_build_terrain()
+	_rebuild_terrain()
 	_build_scenery()
 	_build_player()
 	_build_npcs()
@@ -98,18 +131,34 @@ func _build_environment() -> void:
 	add_child(cam)
 
 
-func _build_terrain() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(WORLD_HALF * 2.2, WORLD_HALF * 2.2)
-	plane.subdivide_width = 90
-	plane.subdivide_depth = 90
-	var arrays := plane.get_mesh_arrays()
-	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	for i in verts.size():
-		var v := verts[i]
-		v.y = terrain_height(v.x, v.z)
-		verts[i] = v
+func _rebuild_terrain() -> void:
+	var verts := PackedVector3Array()
+	verts.resize(GRID * GRID)
+	for iz in GRID:
+		for ix in GRID:
+			verts[iz * GRID + ix] = Vector3(
+				ORIGIN + ix * CELL,
+				heights[iz * GRID + ix],
+				ORIGIN + iz * CELL
+			)
+	var indices := PackedInt32Array()
+	for iz in GRID - 1:
+		for ix in GRID - 1:
+			var a := iz * GRID + ix
+			var b := a + 1
+			var c := a + GRID
+			var d := c + 1
+			indices.append(a)
+			indices.append(c)
+			indices.append(b)
+			indices.append(b)
+			indices.append(c)
+			indices.append(d)
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var st := SurfaceTool.new()
 	st.create_from_arrays(arrays)
 	st.generate_normals()
@@ -123,15 +172,34 @@ func _build_terrain() -> void:
 	mat.roughness = 1.0
 	mesh.surface_set_material(0, mat)
 
-	var body := MeshInstance3D.new()
-	body.mesh = mesh
-	add_child(body)
+	if terrain_mesh_inst == null:
+		terrain_mesh_inst = MeshInstance3D.new()
+		add_child(terrain_mesh_inst)
+	terrain_mesh_inst.mesh = mesh
 
-	var cshape := CollisionShape3D.new()
-	cshape.shape = mesh.create_trimesh_shape()
-	var static_body := StaticBody3D.new()
-	static_body.add_child(cshape)
-	add_child(static_body)
+	if terrain_col == null:
+		terrain_col = CollisionShape3D.new()
+		var sb := StaticBody3D.new()
+		sb.add_child(terrain_col)
+		add_child(sb)
+	terrain_col.shape = mesh.create_trimesh_shape()
+
+
+func _edit_terrain(p: Vector3, dig: bool) -> void:
+	var strength := -1.8 if dig else 1.4
+	var cx := int((p.x - ORIGIN) / CELL)
+	var cz := int((p.z - ORIGIN) / CELL)
+	var rad := int(EDIT_RADIUS / CELL) + 1
+	for iz in range(maxi(cz - rad, 0), mini(cz + rad + 1, GRID)):
+		for ix in range(maxi(cx - rad, 0), mini(cx + rad + 1, GRID)):
+			var wx := ORIGIN + ix * CELL
+			var wz := ORIGIN + iz * CELL
+			var d := Vector2(wx - p.x, wz - p.z).length()
+			if d < EDIT_RADIUS:
+				var fall := 1.0 - d / EDIT_RADIUS
+				var i := iz * GRID + ix
+				heights[i] = clampf(heights[i] + strength * fall * fall, -8.0, 14.0)
+	_rebuild_terrain()
 
 
 func _build_scenery() -> void:
@@ -225,6 +293,20 @@ func _build_scenery() -> void:
 			"ph": rng.randf_range(0, TAU)
 		})
 
+	var mm := SphereMesh.new()
+	mm.radius = 0.18
+	mm.height = 0.36
+	var mm_mat := StandardMaterial3D.new()
+	mm_mat.albedo_color = Color(1.0, 0.9, 0.2)
+	mm_mat.emission_enabled = true
+	mm_mat.emission = Color(1.0, 0.85, 0.2)
+	mm_mat.emission_energy_multiplier = 1.5
+	mm.material = mm_mat
+	marker = MeshInstance3D.new()
+	marker.mesh = mm
+	marker.visible = false
+	add_child(marker)
+
 
 func _make_human(shirt: Color) -> Dictionary:
 	var root := Node3D.new()
@@ -298,6 +380,7 @@ func _build_npcs() -> void:
 		Color(0.85, 0.3, 0.3), Color(0.9, 0.7, 0.2), Color(0.3, 0.75, 0.5),
 		Color(0.7, 0.4, 0.85), Color(0.95, 0.5, 0.75), Color(0.4, 0.7, 0.9)
 	]
+	var name_tags := ["Айдос", "Дамир", "Алия", "Марат", "Айгерим", "Ерасыл"]
 	var greetings := ["Привет!", "Салам!", "Как дела?", "Хорошего дня!", "Привет, друг!", "Рад видеть!"]
 	for i in 6:
 		var hx := rng.randf_range(-60, 60)
@@ -308,11 +391,10 @@ func _build_npcs() -> void:
 		add_child(root)
 
 		var tag := Label3D.new()
-		tag.text = ["Айдос", "Дамир", "Алия", "Марат", "Айгерим", "Ерасыл"][i]
+		tag.text = name_tags[i]
 		tag.font_size = 40
 		tag.pixel_size = 0.004
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.modulate = Color(1, 1, 1)
 		tag.outline_size = 8
 		tag.position = Vector3(0, 2.15, 0)
 		root.add_child(tag)
@@ -363,9 +445,34 @@ func _build_crystals() -> void:
 		cm.radial_segments = 6
 		cm.material = gem_mat
 		m.mesh = cm
-		m.position = Vector3(0, 0, 0)
 		g.add_child(m)
 		crystals.append({"node": g, "base_y": g.position.y, "ph": rng.randf_range(0, TAU), "taken": false})
+
+
+func _make_action_btn(text: String, bg: Color, key: String) -> void:
+	var b := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(14)
+	b.add_theme_stylebox_override("panel", sb)
+	b.size = Vector2(96, 62)
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 17)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(l)
+	action_buttons[key] = b
+
+
+func _layout_action_buttons() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var keys := ["dig", "hill", "rock", "log"]
+	var total_w := keys.size() * 96 + (keys.size() - 1) * 10
+	var x0 := vp.x / 2.0 - total_w / 2.0
+	for i in keys.size():
+		action_buttons[keys[i]].position = Vector2(x0 + i * 106, vp.y - 78)
 
 
 func _build_ui() -> void:
@@ -380,18 +487,30 @@ func _build_ui() -> void:
 	crystal_label.add_theme_constant_override("outline_size", 10)
 	ui.add_child(crystal_label)
 
+	crosshair = Label.new()
+	crosshair.text = "+"
+	crosshair.add_theme_font_size_override("font_size", 34)
+	crosshair.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	crosshair.add_theme_constant_override("outline_size", 6)
+	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	ui.add_child(crosshair)
+	crosshair.offset_top -= 20
+	crosshair.offset_bottom -= 20
+	crosshair.offset_left -= 11
+	crosshair.offset_right -= 11
+
 	hint_label = Label.new()
-	hint_label.text = "Слева — джойстик (ходьба)   Справа — камера   Кнопка — прыжок\nСобери все кристаллы! Найди людей — они поздороваются"
+	hint_label.text = "Слева — джойстик, справа — камера, справа внизу — прыжок\nКопай и насыпай землю, ставь камни и брёвна через прицел!"
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint_label.add_theme_font_size_override("font_size", 20)
+	hint_label.add_theme_font_size_override("font_size", 18)
 	hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	hint_label.add_theme_constant_override("outline_size", 8)
 	hint_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	ui.add_child(hint_label)
-	hint_label.offset_top = 14
+	hint_label.offset_top = 12
 
 	win_label = Label.new()
-	win_label.text = "🎉 Все кристаллы собраны!"
+	win_label.text = "Все кристаллы собраны!"
 	win_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	win_label.add_theme_font_size_override("font_size", 40)
 	win_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
@@ -427,21 +546,20 @@ func _build_ui() -> void:
 	ui.add_child(jump_btn)
 
 	var jl := Label.new()
-	jl.text = "⤒"
-	jl.add_theme_font_size_override("font_size", 54)
-	jl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
-	jl.add_theme_constant_override("outline_size", 8)
+	jl.text = "ПРЫЖОК"
+	jl.add_theme_font_size_override("font_size", 16)
 	jl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	jl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	jl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	jump_btn.add_child(jl)
 
-	_update_jump_btn_pos()
-
-
-func _update_jump_btn_pos() -> void:
-	var vp := get_viewport().get_visible_rect().size
-	jump_btn.position = Vector2(vp.x - 140, vp.y - 150)
+	_make_action_btn("КОПАТЬ", Color(0.75, 0.45, 0.2, 0.85), "dig")
+	_make_action_btn("ХОЛМ", Color(0.3, 0.65, 0.3, 0.85), "hill")
+	_make_action_btn("КАМЕНЬ", Color(0.45, 0.48, 0.55, 0.85), "rock")
+	_make_action_btn("БРЕВНО", Color(0.55, 0.38, 0.2, 0.85), "log")
+	for k in action_buttons:
+		ui.add_child(action_buttons[k])
+	_layout_action_buttons()
 
 
 func _build_audio() -> void:
@@ -458,6 +576,8 @@ func _build_audio() -> void:
 	snd_pickup = _make_snd("res://assets/sounds/pickup.wav", -5.0)
 	snd_jump = _make_snd("res://assets/sounds/jump.wav", -9.0)
 	snd_hello = _make_snd("res://assets/sounds/hello.wav", -6.0)
+	snd_dig = _make_snd("res://assets/sounds/dig.wav", -4.0)
+	snd_place = _make_snd("res://assets/sounds/place.wav", -5.0)
 
 
 func _make_snd(path: String, db: float) -> AudioStreamPlayer:
@@ -500,10 +620,127 @@ func _process(delta: float) -> void:
 	_update_player(delta)
 	_update_npcs(delta)
 	_update_camera()
+	_update_marker()
 
-	if not started and (joy.length() > 0.1):
-		started = true
-		hint_label.visible = false
+
+func _aim_hit() -> Dictionary:
+	var from := cam.global_position
+	var dir := -cam.global_transform.basis.z
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * REACH)
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _update_marker() -> void:
+	var hit := _aim_hit()
+	if hit.is_empty():
+		marker.visible = false
+	else:
+		marker.visible = true
+		marker.global_position = hit["position"]
+
+
+func _burst(pos: Vector3, col: Color, count: int) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = count
+	p.lifetime = 0.7
+	p.explosiveness = 1.0
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 80.0
+	p.gravity = Vector3(0, -14, 0)
+	p.initial_velocity_min = 2.0
+	p.initial_velocity_max = 5.0
+	p.scale_amount_min = 0.07
+	p.scale_amount_max = 0.16
+	var m := SphereMesh.new()
+	m.radius = 0.5
+	m.height = 1.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	m.material = mat
+	p.mesh = m
+	p.position = pos
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.4).timeout.connect(p.queue_free)
+
+
+func _do_action(mode: String) -> void:
+	var hit := _aim_hit()
+	if hit.is_empty():
+		return
+	var pos: Vector3 = hit["position"]
+	var collider: Object = hit.get("collider")
+
+	if collider is StaticBody3D and collider.has_meta("placed"):
+		if mode == "dig":
+			_burst(pos, Color(0.55, 0.5, 0.45), 16)
+			snd_dig.play()
+			collider.queue_free()
+			return
+
+	if mode == "dig":
+		_edit_terrain(pos, true)
+		_burst(pos, Color(0.45, 0.33, 0.2), 18)
+		snd_dig.play()
+	elif mode == "hill":
+		_edit_terrain(pos, false)
+		_burst(pos, Color(0.45, 0.33, 0.2), 18)
+		snd_place.play()
+	elif mode == "rock":
+		_place_object(pos, "rock")
+	elif mode == "log":
+		_place_object(pos, "log")
+
+
+func _place_object(pos: Vector3, kind: String) -> void:
+	var body := StaticBody3D.new()
+	body.set_meta("placed", true)
+	var hx := pos.x
+	var hz := pos.z
+	body.position = Vector3(hx, terrain_height(hx, hz), hz)
+	add_child(body)
+
+	var cs := CollisionShape3D.new()
+	var mesh := MeshInstance3D.new()
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_texture = load("res://assets/textures/metal.jpg")
+	rock_mat.albedo_color = Color(0.6, 0.6, 0.62)
+	rock_mat.uv1_triplanar = true
+	rock_mat.uv1_scale = Vector3(0.6, 0.6, 0.6)
+
+	if kind == "rock":
+		var sm := SphereMesh.new()
+		sm.radius = 0.75
+		sm.height = 1.3
+		sm.material = rock_mat
+		mesh.mesh = sm
+		mesh.position = Vector3(0, 0.5, 0)
+		var shape := SphereShape3D.new()
+		shape.radius = 0.8
+		cs.shape = shape
+		cs.position = Vector3(0, 0.5, 0)
+	else:
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.28
+		cm.bottom_radius = 0.34
+		cm.height = 1.9
+		var log_mat := StandardMaterial3D.new()
+		log_mat.albedo_color = Color(0.45, 0.3, 0.16)
+		log_mat.roughness = 1.0
+		cm.material = log_mat
+		mesh.mesh = cm
+		mesh.position = Vector3(0, 0.95, 0)
+		var shape2 := CylinderShape3D.new()
+		shape2.radius = 0.32
+		shape2.height = 1.9
+		cs.shape = shape2
+		cs.position = Vector3(0, 0.95, 0)
+
+	body.add_child(cs)
+	body.add_child(mesh)
+	snd_place.play()
+	_burst(pos + Vector3(0, 0.5, 0), Color(0.7, 0.7, 0.7), 12)
 
 
 func _update_player(delta: float) -> void:
@@ -513,7 +750,7 @@ func _update_player(delta: float) -> void:
 		var right := fwd.cross(Vector3.UP)
 		dir = (fwd * -joy.y + right * joy.x).normalized() * minf(joy.length(), 1.0)
 
-	moving = dir.length() > 0.05
+	var moving := dir.length() > 0.05
 	if moving:
 		var step: float = PLAYER_SPEED * delta
 		var np: Vector3 = player_pos + dir * step
@@ -623,6 +860,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _in_rect(event.position, Vector2(vp.x - 140, vp.y - 150), Vector2(110, 110)):
 				_jump()
 				return
+			for k in action_buttons:
+				var b: Control = action_buttons[k]
+				if _in_rect(event.position, b.position, b.size):
+					_do_action(k)
+					return
 			if event.position.x < vp.x * 0.45 and move_touch == -1:
 				move_touch = event.index
 				joy = Vector2.ZERO
@@ -659,10 +901,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			v.x = 1
 		elif k == KEY_SPACE:
 			_jump()
+		elif k == KEY_E:
+			_do_action("rock")
+		elif k == KEY_Q:
+			_do_action("dig")
 		if v != Vector2.ZERO:
 			joy = v
-		elif (k == KEY_W or k == KEY_A or k == KEY_S or k == KEY_D or k == KEY_UP or k == KEY_DOWN or k == KEY_LEFT or k == KEY_RIGHT):
-			joy = Vector2.ZERO
 
 
 func _in_rect(p: Vector2, pos: Vector2, size: Vector2) -> bool:
