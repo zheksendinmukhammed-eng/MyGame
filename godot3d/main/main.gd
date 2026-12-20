@@ -68,6 +68,22 @@ var snd_hello: AudioStreamPlayer
 var snd_dig: AudioStreamPlayer
 var snd_place: AudioStreamPlayer
 
+var stats: SurvivalStats
+var clock: DayNightClock
+var inv: Inventory
+var content: LiteContent
+var gathered := {}
+var env_ref: Environment
+var sky_mat_ref: ProceduralSkyMaterial
+var sun_ref: DirectionalLight3D
+
+var bar_bgs := {}
+var bars := {}
+var inv_label: Label
+var toast_label: Label
+var toast_t := 0.0
+var tool_buttons := {}
+
 var rng := RandomNumberGenerator.new()
 
 
@@ -104,6 +120,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_terrain_materials()
 	human_scene = load("res://assets/models/CesiumMan.glb")
+	_build_survival()
 	_build_player()
 	_build_npcs()
 	_build_crystals()
@@ -112,12 +129,40 @@ func _ready() -> void:
 	_update_chunks(true)
 
 
+func _build_survival() -> void:
+	stats = SurvivalStats.new()
+	stats.hunger_per_sec = 0.9
+	stats.thirst_per_sec = 1.2
+	add_child(stats)
+	stats.died.connect(_on_died)
+
+	clock = DayNightClock.new()
+	clock.day_length_sec = 240.0
+	add_child(clock)
+
+	inv = Inventory.new(10, 50)
+	content = LiteContent.load_file("res://survival/data/content.json")
+
+
+func _on_died() -> void:
+	_toast("Ты умер... Возрождение у начала мира")
+	stats.health = 100.0
+	stats.hunger = 80.0
+	stats.thirst = 80.0
+	stats.is_dead = false
+	player_pos = Vector3(0, terrain_height(0, 0), 0)
+	grounded = true
+	vel_y = 0.0
+	snd_dig.play()
+
+
 func _build_environment() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.25, 0.5, 0.92)
 	sky_mat.sky_horizon_color = Color(0.78, 0.87, 0.96)
 	sky_mat.ground_bottom_color = Color(0.3, 0.38, 0.32)
 	sky_mat.ground_horizon_color = Color(0.72, 0.8, 0.82)
+	sky_mat_ref = sky_mat
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
@@ -128,6 +173,7 @@ func _build_environment() -> void:
 	env.fog_density = 0.0022
 	env.glow_enabled = true
 	env.glow_intensity = 0.35
+	env_ref = env
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -138,6 +184,7 @@ func _build_environment() -> void:
 	sun.light_energy = 1.3
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 80.0
+	sun_ref = sun
 	add_child(sun)
 
 	cam = Camera3D.new()
@@ -264,6 +311,7 @@ func _decorate_chunk(chunk: Node3D, cx: int, cz: int) -> void:
 	var crng := RandomNumberGenerator.new()
 	crng.seed = hash(Vector2i(cx, cz))
 	var flower_tex: Texture2D = load("res://assets/textures/flowers.png")
+	var glist: Array = []
 
 	for i in 4:
 		var lx := crng.randf_range(4.0, CHUNK - 4.0)
@@ -272,6 +320,9 @@ func _decorate_chunk(chunk: Node3D, cx: int, cz: int) -> void:
 		var wz := cz * CHUNK + lz
 		var h := terrain_height(wx, wz)
 		if h < WATER_Y + 0.5:
+			continue
+		var gkey := "%d_%d_%d" % [cx, cz, i]
+		if gathered.has(gkey):
 			continue
 		var tree := Node3D.new()
 		tree.position = Vector3(lx, h, lz)
@@ -298,6 +349,7 @@ func _decorate_chunk(chunk: Node3D, cx: int, cz: int) -> void:
 				crng.randf_range(-0.7, 0.7)
 			)
 			tree.add_child(leaf)
+		glist.append({"key": gkey, "node": tree, "type": "tree", "pos": Vector2(wx, wz), "hits": 3, "max_hits": 3})
 
 	for i in 2:
 		var lx := crng.randf_range(3.0, CHUNK - 3.0)
@@ -305,6 +357,11 @@ func _decorate_chunk(chunk: Node3D, cx: int, cz: int) -> void:
 		var wx := cx * CHUNK + lx
 		var wz := cz * CHUNK + lz
 		var h := terrain_height(wx, wz)
+		if h < WATER_Y:
+			continue
+		var rkey := "r%d_%d_%d" % [cx, cz, i]
+		if gathered.has(rkey):
+			continue
 		var rock := MeshInstance3D.new()
 		var rm := BoxMesh.new()
 		var s := crng.randf_range(0.5, 1.6)
@@ -314,6 +371,50 @@ func _decorate_chunk(chunk: Node3D, cx: int, cz: int) -> void:
 		rock.position = Vector3(lx, h + s * 0.25, lz)
 		rock.rotation_degrees = Vector3(0, crng.randf_range(0, 360), crng.randf_range(-8, 8))
 		chunk.add_child(rock)
+		glist.append({"key": rkey, "node": rock, "type": "rock", "pos": Vector2(wx, wz), "hits": 2, "max_hits": 2})
+
+	for i in 3:
+		var lx := crng.randf_range(3.0, CHUNK - 3.0)
+		var lz := crng.randf_range(3.0, CHUNK - 3.0)
+		var wx := cx * CHUNK + lx
+		var wz := cz * CHUNK + lz
+		var h := terrain_height(wx, wz)
+		if h < WATER_Y + 0.3:
+			continue
+		var bkey := "b%d_%d_%d" % [cx, cz, i]
+		if gathered.has(bkey):
+			continue
+		var bush := Node3D.new()
+		bush.position = Vector3(lx, h, lz)
+		chunk.add_child(bush)
+		var bm := MeshInstance3D.new()
+		var bsm := SphereMesh.new()
+		bsm.radius = 0.55
+		bsm.height = 1.1
+		var bush_mat := StandardMaterial3D.new()
+		bush_mat.albedo_color = Color(0.16, 0.42, 0.18)
+		bsm.material = bush_mat
+		bm.mesh = bsm
+		bm.position = Vector3(0, 0.5, 0)
+		bush.add_child(bm)
+		for k in 5:
+			var berry := MeshInstance3D.new()
+			var ym := SphereMesh.new()
+			ym.radius = 0.09
+			ym.height = 0.18
+			var ymat := StandardMaterial3D.new()
+			ymat.albedo_color = Color(0.85, 0.15, 0.25)
+			ymat.emission_enabled = true
+			ymat.emission = Color(0.4, 0.02, 0.05)
+			ym.material = ymat
+			berry.mesh = ym
+			berry.position = Vector3(
+				crng.randf_range(-0.45, 0.45),
+				0.5 + crng.randf_range(-0.3, 0.4),
+				crng.randf_range(-0.45, 0.45)
+			)
+			bush.add_child(berry)
+		glist.append({"key": bkey, "node": bush, "type": "bush", "pos": Vector2(wx, wz), "hits": 2, "max_hits": 2})
 
 	for i in 7:
 		var lx := crng.randf_range(2.0, CHUNK - 2.0)
@@ -330,6 +431,9 @@ func _decorate_chunk(chunk: Node3D, cx: int, cz: int) -> void:
 		f.flip_h = crng.randf() < 0.5
 		f.position = Vector3(lx, h + 0.55, lz)
 		chunk.add_child(f)
+
+	if glist.size() > 0:
+		chunk.set_meta("gather", glist)
 
 
 func _update_chunks(force: bool) -> void:
@@ -633,6 +737,77 @@ func _build_ui() -> void:
 	_layout_hotbar()
 	_select("dig")
 
+	_make_tool_btn("ДОБЫТЬ", Color(0.8, 0.65, 0.2, 0.7), "gather")
+	_make_tool_btn("ЕДА", Color(0.75, 0.3, 0.35, 0.7), "eat")
+	_make_tool_btn("ПИТЬ", Color(0.25, 0.5, 0.85, 0.7), "drink")
+	_make_tool_btn("КОСТЁР", Color(0.9, 0.55, 0.1, 0.7), "campfire")
+	for k in tool_buttons:
+		ui.add_child(tool_buttons[k])
+	_layout_tool_buttons()
+
+	for need in ["health", "hunger", "thirst"]:
+		var bg := ColorRect.new()
+		bg.color = Color(0, 0, 0, 0.5)
+		bg.position = Vector2(24, 62 if need == "hunger" else (92 if need == "thirst" else 62))
+		ui.add_child(bg)
+		bar_bgs[need] = bg
+		var bar := ColorRect.new()
+		bar.color = Color(0.9, 0.25, 0.2) if need == "health" else (Color(0.95, 0.6, 0.15) if need == "hunger" else Color(0.25, 0.55, 0.95))
+		ui.add_child(bar)
+		bars[need] = bar
+	bar_bgs["hunger"].position.y = 62
+	bar_bgs["thirst"].position.y = 76
+	bars["health"].position = Vector2(26, 64)
+	bars["hunger"].position = Vector2(26, 78)
+	bars["thirst"].position = Vector2(26, 92)
+	for b in [bar_bgs["health"], bar_bgs["hunger"], bar_bgs["thirst"]]:
+		b.size = Vector2(184, 10)
+	for b in [bars["health"], bars["hunger"], bars["thirst"]]:
+		b.size = Vector2(180, 6)
+
+	inv_label = Label.new()
+	inv_label.position = Vector2(24, 106)
+	inv_label.text = ""
+	inv_label.add_theme_font_size_override("font_size", 18)
+	inv_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	inv_label.add_theme_constant_override("outline_size", 8)
+	ui.add_child(inv_label)
+
+	toast_label = Label.new()
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_font_size_override("font_size", 24)
+	toast_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	toast_label.add_theme_constant_override("outline_size", 10)
+	toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	ui.add_child(toast_label)
+	toast_label.offset_top = 120
+	toast_label.offset_bottom = 160
+	toast_label.visible = false
+
+
+func _make_tool_btn(text: String, bg: Color, key: String) -> void:
+	var b := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(10)
+	b.add_theme_stylebox_override("panel", sb)
+	b.size = Vector2(104, 52)
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 15)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(l)
+	tool_buttons[key] = b
+
+
+func _layout_tool_buttons() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var keys := ["gather", "eat", "drink", "campfire"]
+	for i in keys.size():
+		tool_buttons[keys[i]].position = Vector2(vp.x - 132, vp.y - 150 - (keys.size() - i) * 62)
+
 
 func _build_audio() -> void:
 	snd_pickup = _make_snd("res://assets/sounds/pickup.wav", -5.0)
@@ -706,6 +881,166 @@ func _process(delta: float) -> void:
 	_update_npcs(delta)
 	_update_camera()
 	_update_marker()
+	_update_survival(delta)
+
+
+func _update_survival(delta: float) -> void:
+	if toast_t > 0.0:
+		toast_t -= delta
+		if toast_t <= 0.0:
+			toast_label.visible = false
+
+	var light: float = clampf(clock.light_level(), 0.0, 1.0)
+	sun_ref.light_energy = 0.12 + light * 1.2
+	var elev := -8.0 - 55.0 * light
+	sun_ref.rotation_degrees.x = elev
+	var day_top := Color(0.25, 0.5, 0.92)
+	var night_top := Color(0.02, 0.03, 0.08)
+	var day_hor := Color(0.78, 0.87, 0.96)
+	var night_hor := Color(0.06, 0.08, 0.16)
+	sky_mat_ref.sky_top_color = night_top.lerp(day_top, light)
+	sky_mat_ref.sky_horizon_color = night_hor.lerp(day_hor, light)
+	env_ref.fog_light_color = Color(0.05, 0.07, 0.14).lerp(Color(0.72, 0.82, 0.92), light)
+	env_ref.glow_intensity = 0.35 + (1.0 - light) * 0.5
+
+	bars["health"].size.x = 180.0 * clampf(stats.health / 100.0, 0.0, 1.0)
+	bars["hunger"].size.x = 180.0 * clampf(stats.hunger / 100.0, 0.0, 1.0)
+	bars["thirst"].size.x = 180.0 * clampf(stats.thirst / 100.0, 0.0, 1.0)
+
+	inv_label.text = "Дерево: %d   Камень: %d   Ягоды: %d   День %d" % [
+		inv.count(&"wood"), inv.count(&"stone"), inv.count(&"berries"), clock.day
+	]
+
+
+func _toast(msg: String) -> void:
+	toast_label.text = msg
+	toast_label.visible = true
+	toast_t = 2.5
+
+
+func _gather() -> void:
+	var best: Dictionary = {}
+	var best_d := 3.5
+	for k in chunks:
+		if not chunks[k].has_meta("gather"):
+			continue
+		for g in chunks[k].get_meta("gather"):
+			if not is_instance_valid(g["node"]):
+				continue
+			var d: float = Vector2(g["pos"].x - player_pos.x, g["pos"].y - player_pos.z).length()
+			if d < best_d:
+				best_d = d
+				best = g
+	if best.is_empty():
+		_toast("Рядом нет ресурсов. Подойди к дереву, камню или кусту")
+		return
+
+	best["hits"] -= 1
+	snd_dig.play()
+	var node: Node3D = best["node"]
+	node.scale = Vector3(1.08, 1.08, 1.08)
+	get_tree().create_timer(0.1).timeout.connect(func():
+		if is_instance_valid(node):
+			node.scale = Vector3.ONE)
+
+	var item := ""
+	match best["type"]:
+		"tree": item = &"wood"
+		"rock": item = &"stone"
+		"bush": item = &"berries"
+
+	if best["hits"] <= 0:
+		gathered[best["key"]] = true
+		node.create_tween().tween_property(node, "scale", Vector3(0.05, 0.05, 0.05), 0.35)
+		get_tree().create_timer(0.4).timeout.connect(func():
+			if is_instance_valid(node):
+				node.queue_free())
+		inv.add(item, 2)
+		_toast("Собрано: %s x2" % content.items[String(item)]["name"])
+	else:
+		inv.add(item, 1)
+		_toast("%s: %s (+1)" % [content.items[String(item)]["name"], best["hits"]])
+
+
+func _eat() -> void:
+	var best_id := &""
+	var best_val := -1.0
+	for id in [&"berries", &"trail_mix"]:
+		if inv.count(id) > 0:
+			var f: Dictionary = content.items[String(id)].get("food", {})
+			var v: float = f.get("hunger", 0.0) + f.get("thirst", 0.0)
+			if v > best_val:
+				best_val = v
+				best_id = id
+	if best_id == &"":
+		_toast("Нет еды! Собери ягоды с кустов")
+		return
+	var f2: Dictionary = content.items[String(best_id)].get("food", {})
+	inv.remove_all({best_id: 1})
+	for need in f2:
+		stats.restore(StringName(need), f2[need])
+	_toast("Съел: %s" % content.items[String(best_id)]["name"])
+	snd_pickup.play()
+
+
+func _drink() -> void:
+	var ahead := player_pos + Vector3(-sin(player_root.rotation.y), 0, -cos(player_root.rotation.y)) * 2.0
+	if terrain_height(ahead.x, ahead.z) < WATER_Y + 0.25 or terrain_height(player_pos.x, player_pos.z) < WATER_Y + 0.25:
+		stats.restore(&"thirst", 45.0)
+		_toast("Напился воды")
+		snd_pickup.play()
+	else:
+		_toast("Подойди к озеру, чтобы напиться")
+
+
+func _campfire() -> void:
+	if not inv.remove_all({&"wood": 2, &"stone": 1}):
+		_toast("Нужно: 2 дерева + 1 камень")
+		return
+	var fire := Node3D.new()
+	fire.position = Vector3(player_pos.x, terrain_height(player_pos.x, player_pos.z), player_pos.z)
+	add_child(fire)
+	var logs := MeshInstance3D.new()
+	var lm := CylinderMesh.new()
+	lm.top_radius = 0.25
+	lm.bottom_radius = 0.3
+	lm.height = 0.5
+	lm.material = chunk_mats["log"]
+	logs.mesh = lm
+	logs.rotation_degrees = Vector3(0, 0, 90)
+	logs.position = Vector3(0, 0.15, 0)
+	fire.add_child(logs)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.6, 0.2)
+	light.light_energy = 2.5
+	light.omni_range = 10.0
+	light.position = Vector3(0, 1.0, 0)
+	fire.add_child(light)
+	var fl := CPUParticles3D.new()
+	fl.amount = 14
+	fl.lifetime = 0.7
+	fl.direction = Vector3(0, 1, 0)
+	fl.spread = 12.0
+	fl.initial_velocity_min = 1.2
+	fl.initial_velocity_max = 2.2
+	fl.gravity = Vector3.ZERO
+	fl.scale_amount_min = 0.08
+	fl.scale_amount_max = 0.16
+	var fm := SphereMesh.new()
+	fm.radius = 0.5
+	fm.height = 1.0
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color(1.0, 0.5, 0.1)
+	fmat.emission_enabled = true
+	fmat.emission = Color(1.0, 0.4, 0.05)
+	fmat.emission_energy_multiplier = 2.0
+	fm.material = fmat
+	fl.mesh = fm
+	fl.position = Vector3(0, 0.4, 0)
+	fl.emitting = true
+	fire.add_child(fl)
+	_toast("Костёр готов! Тепло и светло")
+	snd_place.play()
 
 
 func _aim_hit() -> Dictionary:
@@ -809,6 +1144,10 @@ func _edit_terrain(p: Vector3, dig: bool) -> void:
 
 
 func _place_object(pos: Vector3, kind: String) -> void:
+	var cost: Dictionary = {&"stone": 1} if kind == "rock" else {&"wood": 1}
+	if not inv.remove_all(cost):
+		_toast("Нужно: %s" % ("1 камень" if kind == "rock" else "1 дерево (ДОБЫТЬ по дереву)"))
+		return
 	var body := StaticBody3D.new()
 	body.set_meta("placed", true)
 	var hx := pos.x
@@ -958,6 +1297,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _in_rect(event.position, Vector2(vp.x - 140, vp.y - 150), Vector2(110, 110)):
 				_jump()
 				return
+			for k in tool_buttons:
+				var tb: Control = tool_buttons[k]
+				if _in_rect(event.position, tb.position, tb.size):
+					match k:
+						"gather": _gather()
+						"eat": _eat()
+						"drink": _drink()
+						"campfire": _campfire()
+					return
 			for k in hotbar:
 				var b: Control = hotbar[k]
 				if _in_rect(event.position, b.position, b.size):
@@ -1018,6 +1366,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_select("rock")
 		elif k == KEY_4:
 			_select("log")
+		elif k == KEY_G:
+			_gather()
+		elif k == KEY_R:
+			_eat()
+		elif k == KEY_T:
+			_drink()
+		elif k == KEY_C:
+			_campfire()
 		if v != Vector2.ZERO:
 			joy = v
 
