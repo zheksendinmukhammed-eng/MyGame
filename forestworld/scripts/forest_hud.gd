@@ -8,6 +8,7 @@ extends CanvasLayer
 var help_panel: PanelContainer
 var help_label: Label
 var stats_label: Label
+var ai_label: Label
 var toast_label: Label
 var prompt_label: Label
 var warning_label: Label
@@ -146,6 +147,21 @@ func _ready() -> void:
 	stats_label.modulate.a = 0.85
 	_outline(stats_label)
 	right.add_child(stats_label)
+
+	ai_label = Label.new()
+	ai_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ai_label.anchor_left = 0.5
+	ai_label.anchor_right = 0.5
+	ai_label.offset_left = -320
+	ai_label.offset_right = 320
+	ai_label.offset_top = 14
+	ai_label.offset_bottom = 38
+	ai_label.add_theme_color_override("font_color", Color(0.55, 0.95, 0.6))
+	ai_label.add_theme_font_size_override("font_size", 14)
+	ai_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ai_label.visible = false
+	_outline(ai_label)
+	add_child(ai_label)
 
 	toast_label = _centred_label(34, 22, Color(1.0, 0.86, 0.55))
 	toast_label.modulate.a = 0.0
@@ -537,3 +553,9 @@ func _process(delta: float) -> void:
 	if warning_label.visible:
 		_warn_t += delta
 		warning_label.modulate.a = 0.65 + sin(_warn_t * 7.0) * 0.35
+
+
+## One line of robot commentary while the AI plays.
+func set_ai_line(text: String) -> void:
+	ai_label.text = text
+	ai_label.visible = text != ""

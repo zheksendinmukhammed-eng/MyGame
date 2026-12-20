@@ -52,6 +52,7 @@ var build: BuildSystem
 var weather: Weather
 var ruins: Ruins
 var net: NetSync
+var ai: AIPlayer
 
 var sun: DirectionalLight3D
 var fill: DirectionalLight3D
@@ -211,6 +212,11 @@ func _ready() -> void:
 		weather.auto = false
 		rocks.authority = false
 	net.start()
+
+	ai = AIPlayer.new()
+	ai.name = "AI"
+	add_child(ai)
+	ai.setup(self)
 
 	_load_best()
 	hud.set_mode(true)

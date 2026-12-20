@@ -48,6 +48,12 @@ func setup(w: Node3D, p: PlayerController) -> void:
 	var left := Vector2(0, 1)
 
 	_use(_mk("USE", BTN_BIG), right, Vector2(-BTN_BIG - 16, -BTN_BIG - 16), _on_use)
+
+	# The robot button: top-right, under the day/stats panel.
+	var robot := RobotButton.new()
+	_place(robot, Vector2(1, 0), Vector2(-BTN - 14, 108))
+	robot.toggled.connect(func(on: bool) -> void: world.ai.set_active(on))
+	add_child(robot)
 	_hold(_mk("JUMP", BTN), right, Vector2(-BTN_BIG - 16 - BTN - 14, -BTN_BIG - 10), KEY_SPACE)
 	_sneak = _toggle(_mk("SNEAK", BTN), right, Vector2(-BTN_BIG - 16, -BTN_BIG - 16 - BTN - 14), KEY_C)
 	_key(_mk("E", BTN), right, Vector2(-BTN_BIG - 16 - BTN - 14, -BTN_BIG - 16 - BTN - 14 + 8), KEY_E)
@@ -271,3 +277,34 @@ func _tap_key(code: int) -> void:
 	up.physical_keycode = code as Key
 	up.pressed = false
 	Input.parse_input_event(up)
+
+
+## A little robot face drawn in code - no icon fonts needed.
+class RobotButton extends Button:
+
+	func _init() -> void:
+		custom_minimum_size = Vector2.ONE * 58
+		toggle_mode = true
+		flat = true
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.07, 0.05, 0.35)
+		sb.set_corner_radius_all(12)
+		add_theme_stylebox_override("normal", sb)
+		var sb2 := sb.duplicate()
+		sb2.bg_color = Color(0.16, 0.32, 0.14, 0.55)
+		add_theme_stylebox_override("pressed", sb2)
+		var sb3 := sb.duplicate()
+		sb3.bg_color = Color(0.10, 0.16, 0.09, 0.45)
+		add_theme_stylebox_override("hover", sb3)
+
+	func _draw() -> void:
+		var c := Color(0.45, 0.95, 0.55) if button_pressed else Color(0.92, 0.92, 0.92, 0.85)
+		var cx := size.x * 0.5
+		var head := Rect2(cx - 13.0, 16.0, 26.0, 20.0)
+		draw_rect(head, c, false, 2.2)
+		draw_circle(Vector2(cx - 6.0, 26.0), 2.4, c)
+		draw_circle(Vector2(cx + 6.0, 26.0), 2.4, c)
+		draw_line(Vector2(cx, 16.0), Vector2(cx, 8.0), c, 2.2)
+		draw_circle(Vector2(cx, 6.5), 2.2, c)
+		draw_line(Vector2(cx - 19.0, 42.0), Vector2(cx + 19.0, 42.0), c, 2.2)
+		draw_line(Vector2(cx - 13.0, 48.0), Vector2(cx + 13.0, 48.0), c, 2.2)
