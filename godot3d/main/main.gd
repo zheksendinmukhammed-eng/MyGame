@@ -7,29 +7,54 @@ const ROAD_WIDTH := 7.2
 const SPAWN_Z := -90.0
 const KILL_Z := 14.0
 
+const GRAVITY := 28.0
+const JUMP_V := 10.0
+const SLIDE_TIME := 0.8
+
 var speed := 10.0
 var lane := 1
-var running := true
+var started := false
+var running := false
+var crashed := false
+var grounded := true
+var sliding := false
+var slide_time := 0.0
+var vel_y := 0.0
 var score := 0.0
 var coins := 0
 var spawn_acc := 5.0
+var shake := 0.0
+
+var touch_start := Vector2.ZERO
+var touch_active := false
 
 var segments: Array = []
-var coins_nodes: Array = []
 
 var road_mat: StandardMaterial3D
 var ground_mat: StandardMaterial3D
 var metal_mat: StandardMaterial3D
 var coin_mat: StandardMaterial3D
+var building_mat: StandardMaterial3D
+var stripe_mat: StandardMaterial3D
+var low_mat: StandardMaterial3D
+var high_mat: StandardMaterial3D
 
 var movers: Node3D
 var player: Area3D
+var player_cs: CollisionShape3D
+var player_mesh: MeshInstance3D
+var cam: Camera3D
 var score_label: Label
 var coins_label: Label
 var hint_label: Label
 var over_panel: Control
 var over_score: Label
 var rng := RandomNumberGenerator.new()
+
+var snd_coin: AudioStreamPlayer
+var snd_jump: AudioStreamPlayer
+var snd_slide: AudioStreamPlayer
+var snd_crash: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -38,6 +63,7 @@ func _ready() -> void:
 	add_child(movers)
 	_build_environment()
 	_build_materials()
+	_build_sounds()
 	_build_road()
 	_build_player()
 	_build_ui()
@@ -45,29 +71,33 @@ func _ready() -> void:
 
 func _build_environment() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.22, 0.5, 0.92)
-	sky_mat.sky_horizon_color = Color(0.78, 0.86, 0.95)
-	sky_mat.ground_bottom_color = Color(0.3, 0.3, 0.32)
-	sky_mat.ground_horizon_color = Color(0.7, 0.75, 0.8)
+	sky_mat.sky_top_color = Color(0.02, 0.03, 0.09)
+	sky_mat.sky_horizon_color = Color(0.09, 0.11, 0.24)
+	sky_mat.ground_bottom_color = Color(0.01, 0.01, 0.03)
+	sky_mat.ground_horizon_color = Color(0.07, 0.08, 0.18)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.8, 0.87, 0.95)
-	env.fog_density = 0.006
+	env.fog_light_color = Color(0.04, 0.05, 0.11)
+	env.fog_density = 0.009
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.1
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55.0, -28.0, 0.0)
-	sun.light_energy = 1.3
-	sun.shadow_enabled = true
-	add_child(sun)
+	var moon := DirectionalLight3D.new()
+	moon.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
+	moon.light_color = Color(0.55, 0.65, 1.0)
+	moon.light_energy = 0.55
+	moon.shadow_enabled = true
+	add_child(moon)
 
-	var cam := Camera3D.new()
+	cam = Camera3D.new()
 	cam.position = Vector3(0, 3.4, 7.0)
 	cam.rotation_degrees = Vector3(-19.0, 0.0, 0.0)
 	cam.fov = 78.0
@@ -77,30 +107,87 @@ func _build_environment() -> void:
 func _build_materials() -> void:
 	road_mat = StandardMaterial3D.new()
 	road_mat.albedo_texture = load("res://assets/textures/road.jpg")
+	road_mat.albedo_color = Color(0.5, 0.5, 0.6)
 	road_mat.uv1_triplanar = true
 	road_mat.uv1_scale = Vector3(0.25, 0.25, 0.25)
-	road_mat.roughness = 0.95
+	road_mat.roughness = 0.85
 
 	ground_mat = StandardMaterial3D.new()
 	ground_mat.albedo_texture = load("res://assets/textures/ground.jpg")
+	ground_mat.albedo_color = Color(0.28, 0.28, 0.36)
 	ground_mat.uv1_triplanar = true
 	ground_mat.uv1_scale = Vector3(0.16, 0.16, 0.16)
 	ground_mat.roughness = 1.0
 
 	metal_mat = StandardMaterial3D.new()
 	metal_mat.albedo_texture = load("res://assets/textures/metal.jpg")
+	metal_mat.albedo_color = Color(0.45, 0.5, 0.65)
 	metal_mat.uv1_triplanar = true
 	metal_mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
-	metal_mat.metallic = 0.35
-	metal_mat.roughness = 0.55
+	metal_mat.metallic = 0.4
+	metal_mat.roughness = 0.5
+
+	building_mat = StandardMaterial3D.new()
+	var windows: Texture2D = load("res://assets/textures/windows.jpg")
+	building_mat.albedo_texture = windows
+	building_mat.emission_enabled = true
+	building_mat.emission_texture = windows
+	building_mat.emission = Color(1, 1, 1)
+	building_mat.emission_energy_multiplier = 0.85
+	building_mat.uv1_triplanar = true
+	building_mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
+	building_mat.roughness = 0.9
+
+	stripe_mat = StandardMaterial3D.new()
+	stripe_mat.albedo_color = Color(0.02, 0.05, 0.08)
+	stripe_mat.emission_enabled = true
+	stripe_mat.emission = Color(0.0, 0.75, 1.0)
+	stripe_mat.emission_energy_multiplier = 2.0
+
+	low_mat = StandardMaterial3D.new()
+	low_mat.albedo_texture = load("res://assets/textures/metal.jpg")
+	low_mat.albedo_color = Color(1.0, 0.5, 0.45)
+	low_mat.uv1_triplanar = true
+	low_mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	low_mat.emission_enabled = true
+	low_mat.emission = Color(0.45, 0.04, 0.02)
+	low_mat.emission_energy_multiplier = 0.8
+	low_mat.metallic = 0.3
+	low_mat.roughness = 0.5
+
+	high_mat = StandardMaterial3D.new()
+	high_mat.albedo_texture = load("res://assets/textures/metal.jpg")
+	high_mat.albedo_color = Color(0.95, 0.75, 0.35)
+	high_mat.uv1_triplanar = true
+	high_mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	high_mat.emission_enabled = true
+	high_mat.emission = Color(0.5, 0.3, 0.0)
+	high_mat.emission_energy_multiplier = 0.8
+	high_mat.metallic = 0.3
+	high_mat.roughness = 0.5
 
 	coin_mat = StandardMaterial3D.new()
 	coin_mat.albedo_color = Color(1.0, 0.8, 0.1)
 	coin_mat.metallic = 0.85
 	coin_mat.roughness = 0.25
 	coin_mat.emission_enabled = true
-	coin_mat.emission = Color(0.5, 0.35, 0.05)
-	coin_mat.emission_energy_multiplier = 0.5
+	coin_mat.emission = Color(0.7, 0.45, 0.05)
+	coin_mat.emission_energy_multiplier = 1.4
+
+
+func _build_sounds() -> void:
+	snd_coin = _make_snd("res://assets/sounds/coin.wav", -4.0)
+	snd_jump = _make_snd("res://assets/sounds/jump.wav", -8.0)
+	snd_slide = _make_snd("res://assets/sounds/slide.wav", -8.0)
+	snd_crash = _make_snd("res://assets/sounds/crash.wav", -3.0)
+
+
+func _make_snd(path: String, db: float) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = load(path)
+	p.volume_db = db
+	add_child(p)
+	return p
 
 
 func _build_road() -> void:
@@ -118,13 +205,11 @@ func _build_road() -> void:
 		road.position = Vector3(0, -0.1, 0)
 		seg.add_child(road)
 
-		var white := StandardMaterial3D.new()
-		white.albedo_color = Color(0.95, 0.95, 0.88)
 		for lx in [-1.1, 1.1]:
 			var stripe := MeshInstance3D.new()
 			var sm := BoxMesh.new()
-			sm.size = Vector3(0.14, 0.02, SEGMENT_LEN - 2.4)
-			sm.material = white
+			sm.size = Vector3(0.16, 0.02, SEGMENT_LEN - 2.4)
+			sm.material = stripe_mat
 			stripe.mesh = sm
 			stripe.position = Vector3(lx, 0.02, 0)
 			seg.add_child(stripe)
@@ -146,29 +231,48 @@ func _build_road() -> void:
 		ground.position = Vector3(0, -0.16, 0)
 		seg.add_child(ground)
 
+		for side in [-1.0, 1.0]:
+			for b in 2:
+				var bl := MeshInstance3D.new()
+				var bm2 := BoxMesh.new()
+				var w := rng.randf_range(4.0, 7.0)
+				var h := rng.randf_range(6.0, 16.0)
+				bm2.size = Vector3(w, h, 5.0)
+				bm2.material = building_mat
+				bl.mesh = bm2
+				bl.position = Vector3(
+					side * rng.randf_range(8.0, 12.0),
+					h / 2.0 - 0.1,
+					-3.0 + b * 6.0 + rng.randf_range(-1.0, 1.0)
+				)
+				seg.add_child(bl)
+
 
 func _build_player() -> void:
 	player = Area3D.new()
 	add_child(player)
 
-	var cs := CollisionShape3D.new()
+	player_cs = CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.9, 1.7, 0.9)
-	cs.shape = shape
-	cs.position = Vector3(0, 0.85, 0)
-	player.add_child(cs)
+	player_cs.shape = shape
+	player_cs.position = Vector3(0, 0.85, 0)
+	player.add_child(player_cs)
 
-	var mesh := MeshInstance3D.new()
+	player_mesh = MeshInstance3D.new()
 	var cap := CapsuleMesh.new()
 	cap.radius = 0.42
 	cap.height = 1.5
 	var pm := StandardMaterial3D.new()
-	pm.albedo_color = Color(1.0, 0.45, 0.1)
+	pm.albedo_color = Color(1.0, 0.5, 0.15)
 	pm.roughness = 0.4
+	pm.emission_enabled = true
+	pm.emission = Color(0.6, 0.2, 0.02)
+	pm.emission_energy_multiplier = 0.6
 	cap.material = pm
-	mesh.mesh = cap
-	mesh.position = Vector3(0, 0.85, 0)
-	player.add_child(mesh)
+	player_mesh.mesh = cap
+	player_mesh.position = Vector3(0, 0.85, 0)
+	player.add_child(player_mesh)
 
 	player.area_entered.connect(_on_player_hit)
 
@@ -181,7 +285,7 @@ func _build_ui() -> void:
 	score_label.position = Vector2(24, 18)
 	score_label.text = "Счёт: 0"
 	score_label.add_theme_font_size_override("font_size", 36)
-	score_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	score_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	score_label.add_theme_constant_override("outline_size", 10)
 	ui.add_child(score_label)
 
@@ -190,20 +294,20 @@ func _build_ui() -> void:
 	coins_label.text = "Монеты: 0"
 	coins_label.add_theme_font_size_override("font_size", 28)
 	coins_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
-	coins_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	coins_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	coins_label.add_theme_constant_override("outline_size", 8)
 	ui.add_child(coins_label)
 
 	hint_label = Label.new()
-	hint_label.text = "Касайтесь левой или правой половины экрана,\nчтобы менять полосу"
+	hint_label.text = "Свайп ←/→ — полоса   Свайп ↑ — прыжок   Свайп ↓ — подкат\n\nНАЖМИ, ЧТОБЫ НАЧАТЬ"
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint_label.add_theme_font_size_override("font_size", 22)
-	hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	hint_label.add_theme_font_size_override("font_size", 24)
+	hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	hint_label.add_theme_constant_override("outline_size", 8)
 	hint_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	ui.add_child(hint_label)
-	hint_label.offset_top -= 130
-	hint_label.offset_bottom -= 130
+	hint_label.offset_top -= 150
+	hint_label.offset_bottom -= 150
 
 	var cc := CenterContainer.new()
 	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -211,7 +315,7 @@ func _build_ui() -> void:
 
 	over_panel = PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.05, 0.12, 0.82)
+	sb.bg_color = Color(0.05, 0.02, 0.1, 0.85)
 	sb.set_corner_radius_all(18)
 	sb.content_margin_left = 40
 	sb.content_margin_right = 40
@@ -247,11 +351,20 @@ func _build_ui() -> void:
 
 
 func _process(delta: float) -> void:
+	if shake > 0.0:
+		shake = maxf(shake - delta, 0.0)
+		cam.h_offset = rng.randf_range(-0.2, 0.2) * shake / 0.4
+		cam.v_offset = rng.randf_range(-0.2, 0.2) * shake / 0.4
+	else:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
+
 	if not running:
 		return
 
 	score += speed * delta
-	speed = minf(speed + delta * 0.4, 32.0)
+	speed = minf(speed + delta * 0.45, 34.0)
+	cam.fov = clampf(78.0 + (speed - 10.0) * 0.5, 78.0, 95.0)
 
 	for seg in segments:
 		seg.position.z += speed * delta
@@ -264,6 +377,19 @@ func _process(delta: float) -> void:
 			child.rotate_y(delta * 4.0)
 		if child.position.z > KILL_Z:
 			child.queue_free()
+
+	if not grounded:
+		vel_y -= GRAVITY * delta
+		player.position.y += vel_y * delta
+		if player.position.y <= 0.0:
+			player.position.y = 0.0
+			vel_y = 0.0
+			grounded = true
+
+	if sliding:
+		slide_time -= delta
+		if slide_time <= 0.0:
+			_end_slide()
 
 	var target_x: float = LANE_X[lane]
 	player.position.x = lerpf(player.position.x, target_x, minf(12.0 * delta, 1.0))
@@ -286,44 +412,66 @@ func _spawn_pattern() -> void:
 		if rng.randf() < 0.45:
 			blocked = 2
 		for i in blocked:
-			_spawn_obstacle(lanes[i])
+			var z := SPAWN_Z - rng.randf() * 3.0
+			var t := rng.randf()
+			if t < 0.4:
+				_spawn_obstacle(lanes[i], z, "full")
+			elif t < 0.7:
+				_spawn_obstacle(lanes[i], z, "low")
+				if rng.randf() < 0.5:
+					_spawn_coin_arc(lanes[i], z)
+			else:
+				_spawn_obstacle(lanes[i], z, "high")
 		for i in range(blocked, 3):
 			if rng.randf() < 0.35:
-				_spawn_coin(lanes[i], SPAWN_Z - rng.randf() * 3.0)
+				_spawn_coin(lanes[i], 1.1, SPAWN_Z - rng.randf() * 3.0)
 	else:
 		var l := rng.randi_range(0, 2)
 		for j in 4:
-			_spawn_coin(l, SPAWN_Z - j * 2.2)
+			_spawn_coin(l, 1.1, SPAWN_Z - j * 2.2)
 
 
-func _spawn_obstacle(l: int) -> void:
+func _spawn_obstacle(l: int, z: float, type: String) -> void:
 	var ob := Area3D.new()
 	ob.add_to_group("obstacle")
-	ob.position = Vector3(LANE_X[l], 0, SPAWN_Z)
+	ob.position = Vector3(LANE_X[l], 0, z)
 	movers.add_child(ob)
 
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(1.5, 1.9, 1.5)
-	cs.shape = shape
-	cs.position = Vector3(0, 0.95, 0)
-	ob.add_child(cs)
-
 	var mesh := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(1.7, 1.9, 1.7)
-	bm.material = metal_mat
+
+	if type == "low":
+		shape.size = Vector3(1.6, 0.8, 1.4)
+		bm.size = Vector3(1.8, 0.8, 1.6)
+		bm.material = low_mat
+		cs.position = Vector3(0, 0.4, 0)
+		mesh.position = Vector3(0, 0.4, 0)
+	elif type == "high":
+		shape.size = Vector3(1.6, 1.3, 1.2)
+		bm.size = Vector3(1.8, 1.3, 1.4)
+		bm.material = high_mat
+		cs.position = Vector3(0, 1.75, 0)
+		mesh.position = Vector3(0, 1.75, 0)
+	else:
+		shape.size = Vector3(1.6, 1.9, 1.6)
+		bm.size = Vector3(1.8, 1.9, 1.8)
+		bm.material = metal_mat
+		cs.position = Vector3(0, 0.95, 0)
+		mesh.position = Vector3(0, 0.95, 0)
+
+	cs.shape = shape
+	ob.add_child(cs)
 	mesh.mesh = bm
-	mesh.position = Vector3(0, 0.95, 0)
 	ob.add_child(mesh)
 
 
-func _spawn_coin(l: int, z: float) -> void:
+func _spawn_coin(l: int, y: float, z: float) -> void:
 	var coin := Area3D.new()
 	coin.add_to_group("coin")
-	coin.position = Vector3(LANE_X[l], 1.1, z)
+	coin.position = Vector3(LANE_X[l], y, z)
 	movers.add_child(coin)
-	coins_nodes.append(coin)
 
 	var cs := CollisionShape3D.new()
 	var shape := SphereShape3D.new()
@@ -342,38 +490,149 @@ func _spawn_coin(l: int, z: float) -> void:
 	coin.add_child(mesh)
 
 
+func _spawn_coin_arc(l: int, z: float) -> void:
+	var ys := [0.9, 1.6, 1.6, 0.9]
+	var zs := [2.4, 0.8, -0.8, -2.4]
+	for i in 4:
+		_spawn_coin(l, ys[i], z + zs[i])
+
+
+func _burst(pos: Vector3, col: Color, count: int) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = count
+	p.lifetime = 0.6
+	p.explosiveness = 1.0
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 75.0
+	p.gravity = Vector3(0, -12, 0)
+	p.initial_velocity_min = 3.0
+	p.initial_velocity_max = 7.0
+	p.scale_amount_min = 0.06
+	p.scale_amount_max = 0.14
+	var m := SphereMesh.new()
+	m.radius = 0.5
+	m.height = 1.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 1.5
+	m.material = mat
+	p.mesh = m
+	p.position = pos
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
+
+
 func _on_player_hit(area: Area3D) -> void:
 	if not running:
 		return
 	if area.is_in_group("coin"):
 		coins += 1
+		_burst(area.position, Color(1.0, 0.8, 0.1), 14)
+		snd_coin.play()
 		area.queue_free()
 	elif area.is_in_group("obstacle"):
+		_burst(player.position + Vector3(0, 0.9, 0), Color(1.0, 0.3, 0.1), 26)
 		_game_over()
 
 
 func _game_over() -> void:
 	running = false
+	crashed = true
+	shake = 0.4
+	snd_crash.play()
 	over_score.text = "Счёт: %d   Монеты: %d" % [int(score), coins]
 	over_panel.visible = true
 	hint_label.visible = false
 
 
+func _start_game() -> void:
+	started = true
+	running = true
+	hint_label.visible = false
+
+
+func _move_lane(dir: int) -> void:
+	lane = clampi(lane + dir, 0, 2)
+
+
+func _try_jump() -> void:
+	if sliding:
+		_end_slide()
+	if grounded:
+		vel_y = JUMP_V
+		grounded = false
+		snd_jump.play()
+
+
+func _try_slide() -> void:
+	if not grounded:
+		vel_y = -16.0
+		return
+	if sliding:
+		return
+	sliding = true
+	slide_time = SLIDE_TIME
+	player_cs.shape.size = Vector3(0.9, 0.8, 0.9)
+	player_cs.position = Vector3(0, 0.4, 0)
+	player_mesh.scale = Vector3(1.0, 0.5, 1.0)
+	player_mesh.position = Vector3(0, 0.45, 0)
+	snd_slide.play()
+
+
+func _end_slide() -> void:
+	sliding = false
+	player_cs.shape.size = Vector3(0.9, 1.7, 0.9)
+	player_cs.position = Vector3(0, 0.85, 0)
+	player_mesh.scale = Vector3(1.0, 1.0, 1.0)
+	player_mesh.position = Vector3(0, 0.85, 0)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch and event.pressed:
-		if not running:
-			get_tree().reload_current_scene()
-			return
-		var vp := get_viewport().get_visible_rect().size
-		if event.position.x < vp.x * 0.5:
-			lane = maxi(lane - 1, 0)
-		else:
-			lane = mini(lane + 1, 2)
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			touch_start = event.position
+			touch_active = true
+			if not running:
+				_press_continue()
+		elif touch_active:
+			touch_active = false
+			_handle_gesture(event.position - touch_start, event.position)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if not running:
-			get_tree().reload_current_scene()
+			_press_continue()
 			return
-		if event.keycode == KEY_LEFT or event.keycode == KEY_A:
-			lane = maxi(lane - 1, 0)
-		elif event.keycode == KEY_RIGHT or event.keycode == KEY_D:
-			lane = mini(lane + 1, 2)
+		var k: int = event.keycode
+		if k == KEY_LEFT or k == KEY_A:
+			_move_lane(-1)
+		elif k == KEY_RIGHT or k == KEY_D:
+			_move_lane(1)
+		elif k == KEY_UP or k == KEY_W or k == KEY_SPACE:
+			_try_jump()
+		elif k == KEY_DOWN or k == KEY_S:
+			_try_slide()
+
+
+func _press_continue() -> void:
+	if crashed:
+		get_tree().reload_current_scene()
+	elif not started:
+		_start_game()
+
+
+func _handle_gesture(d: Vector2, pos: Vector2) -> void:
+	if not running:
+		return
+	if absf(d.y) > 70.0 and absf(d.y) > absf(d.x):
+		if d.y < 0.0:
+			_try_jump()
+		else:
+			_try_slide()
+	elif absf(d.x) > 70.0:
+		_move_lane(1 if d.x > 0.0 else -1)
+	else:
+		var vp := get_viewport().get_visible_rect().size
+		_move_lane(1 if pos.x >= vp.x * 0.5 else -1)
