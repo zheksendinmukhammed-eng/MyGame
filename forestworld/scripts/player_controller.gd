@@ -101,6 +101,11 @@ var fire_heat := 0.0
 
 var audio: AudioDirector
 var terrain: ForestTerrain
+
+## Touch controls (TouchControls) drive these instead of the keyboard.
+var touch_active := false
+var touch_move := Vector2.ZERO   # x strafe, y forward-negative, -1..1
+var touch_keys := {}             # keycode -> held/toggled
 var _step_accum := 0.0
 var _since_hurt := 99.0
 var _since_sprint := 99.0
@@ -146,6 +151,20 @@ func setup_rod(m: WildlifeManager) -> void:
 	hand = ToolHand.new()
 	hand.name = "ToolHand"
 	camera.add_child(hand)
+
+
+## Rotate the view, shared by mouse motion and touch drags.
+func apply_look(rel: Vector2, sens := MOUSE_SENS) -> void:
+	if not alive:
+		return
+	rotate_y(-rel.x * sens)
+	pitch = clampf(pitch - rel.y * sens, -1.45, 1.45)
+	head.rotation.x = pitch
+
+
+## Physical key OR the touch overlay's virtual key.
+func _key(code: int) -> bool:
+	return Input.is_physical_key_pressed(code) or bool(touch_keys.get(code, false))
 
 
 ## Switch the held tool, if the player actually has it.
@@ -368,6 +387,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch = clampf(pitch - event.relative.y * MOUSE_SENS, -1.45, 1.45)
 		head.rotation.x = pitch
 	elif event is InputEventMouseButton and event.pressed:
+		if touch_active:
+			return
 		if alive and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			# The click only recaptures the mouse - don't also swing or build.
@@ -400,14 +421,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _wish_dir() -> Vector3:
 	var input := Vector3.ZERO
-	if Input.is_physical_key_pressed(KEY_W):
+	if _key(KEY_W):
 		input.z -= 1.0
-	if Input.is_physical_key_pressed(KEY_S):
+	if _key(KEY_S):
 		input.z += 1.0
-	if Input.is_physical_key_pressed(KEY_A):
+	if _key(KEY_A):
 		input.x -= 1.0
-	if Input.is_physical_key_pressed(KEY_D):
+	if _key(KEY_D):
 		input.x += 1.0
+	input.x += touch_move.x
+	input.z += touch_move.y
 	return input.normalized()
 
 
@@ -419,9 +442,9 @@ func _physics_process(delta: float) -> void:
 		_death_step(delta)
 		return
 
-	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var captured := touch_active or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	var wish := _wish_dir() if captured else Vector3.ZERO
-	var fast := captured and Input.is_physical_key_pressed(KEY_SHIFT)
+	var fast := captured and _key(KEY_SHIFT)
 
 	if flying:
 		_fly(wish, fast, captured, delta)
@@ -432,7 +455,7 @@ func _physics_process(delta: float) -> void:
 	if terrain != null:
 		depth = terrain.water_depth(global_position.x, global_position.z)
 	swimming = depth > SWIM_DEPTH
-	crouching = captured and not swimming and Input.is_physical_key_pressed(KEY_C)
+	crouching = captured and not swimming and _key(KEY_C)
 
 	var moving := wish != Vector3.ZERO
 	sprinting = fast and moving and not crouching and not swimming and not exhausted and stamina > 0.0
@@ -460,7 +483,7 @@ func _physics_process(delta: float) -> void:
 		var want_y := ForestTerrain.WATER_LEVEL - SWIM_SINK
 		velocity.y = clampf((want_y - global_position.y) * 5.0, -4.0, 4.0)
 	elif is_on_floor():
-		if captured and Input.is_physical_key_pressed(KEY_SPACE) and not crouching:
+		if captured and _key(KEY_SPACE) and not crouching:
 			velocity.y = JUMP
 		else:
 			velocity.y = -1.0
@@ -479,9 +502,9 @@ func _fly(wish: Vector3, fast: bool, captured: bool, delta: float) -> void:
 	sprinting = false
 	var basis_cam := head.global_transform.basis
 	var dir := (basis_cam * wish).normalized() if wish != Vector3.ZERO else Vector3.ZERO
-	if captured and Input.is_physical_key_pressed(KEY_SPACE):
+	if captured and _key(KEY_SPACE):
 		dir += Vector3.UP
-	if captured and Input.is_physical_key_pressed(KEY_CTRL):
+	if captured and _key(KEY_CTRL):
 		dir += Vector3.DOWN
 	var speed := FLY_FAST if fast else FLY
 	velocity = velocity.move_toward(dir.normalized() * speed if dir != Vector3.ZERO else Vector3.ZERO, 60.0 * delta)

@@ -38,6 +38,20 @@ After that, this launches it directly and every time after:
 godot --path .
 ```
 
+## Playing on a phone or tablet
+
+The game auto-detects touch devices and adds on-screen controls: a floating
+stick on the lower left to walk, drag anywhere else to look around, and
+buttons for jump, sneak, sprint, use/attack, interact (E), crafting (BAG),
+building (BLD), eat/drink/bandage/repair, plus number buttons when a menu is
+open. Landscape orientation is recommended.
+
+Touch devices also run a lighter world: fewer trees and grass, cheaper
+lighting (no SSAO, volumetric fog or glow), smaller shadows and 70% internal
+render resolution, so it holds a playable frame rate on modest hardware.
+Everything outside the camera's view is culled every quarter second on every
+device.
+
 ## Playing online with friends
 
 Up to 8 players can share one world. From the start menu:

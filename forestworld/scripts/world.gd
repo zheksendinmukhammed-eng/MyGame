@@ -16,6 +16,23 @@ const REED_TARGET := 2200
 const GRASS_VIEW := 115.0
 const BUSH_VIEW := 220.0
 
+## Mobile devices get a lighter world and cheaper post-processing; see
+## _apply_device_profile(). Desktop keeps the values above.
+const MOBILE_TREE_TARGET := 950
+const MOBILE_BUSH_TARGET := 550
+const MOBILE_ROCK_TARGET := 400
+const MOBILE_STUMP_TARGET := 160
+const MOBILE_GRASS_TARGET := 8000
+const MOBILE_REED_TARGET := 1300
+const MOBILE_GRASS_VIEW := 70.0
+const MOBILE_BUSH_VIEW := 140.0
+
+## Chunk culling: everything behind the camera further than this is hidden
+## (keep_near holds the close ring visible even when behind you).
+const CULL_INTERVAL := 0.25
+const CULL_KEEP_NEAR := 45.0
+const CULL_DOT_FRONT := 0.05
+
 ## Game hours per real second. Survival days last 20 minutes; the sandbox
 ## cycle is a quick 96-second time-lapse.
 const TOD_SPEED_SURVIVAL := 0.02
@@ -64,8 +81,37 @@ var _rng := RandomNumberGenerator.new()
 var _tree_shapes := {}
 var _tree_body: StaticBody3D
 
+var mobile := false
+var touch_controls: TouchControls
+var _tree_target := TREE_TARGET
+var _bush_target := BUSH_TARGET
+var _rock_target := ROCK_TARGET
+var _stump_target := STUMP_TARGET
+var _grass_target := GRASS_TARGET
+var _reed_target := REED_TARGET
+var _grass_view := GRASS_VIEW
+var _bush_view := BUSH_VIEW
+var _chunks: Array = []           # scatter-layer MultiMeshInstance3D, for culling
+var _cull_timer := 0.0
+
+
+func _apply_device_profile() -> void:
+	mobile = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") \
+		or OS.get_cmdline_user_args().has("--mobile")
+	if not mobile:
+		return
+	_tree_target = MOBILE_TREE_TARGET
+	_bush_target = MOBILE_BUSH_TARGET
+	_rock_target = MOBILE_ROCK_TARGET
+	_stump_target = MOBILE_STUMP_TARGET
+	_grass_target = MOBILE_GRASS_TARGET
+	_reed_target = MOBILE_REED_TARGET
+	_grass_view = MOBILE_GRASS_VIEW
+	_bush_view = MOBILE_BUSH_VIEW
+
 
 func _ready() -> void:
+	_apply_device_profile()
 	_rng.seed = WORLD_SEED
 	var t0 := Time.get_ticks_msec()
 
@@ -168,6 +214,20 @@ func _ready() -> void:
 
 	_load_best()
 	hud.set_mode(true)
+
+	# Phones and tablets: on-screen stick and buttons instead of the mouse.
+	if DisplayServer.is_touchscreen_available() or OS.get_cmdline_user_args().has("--touch"):
+		touch_controls = TouchControls.new()
+		touch_controls.name = "TouchControls"
+		add_child(touch_controls)
+		touch_controls.setup(self, player)
+		player.touch_active = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		hud.toast("Left: stick to walk. Right: drag to look.")
+
+	if mobile:
+		player.camera.far = 700.0
+
 	if net.is_client():
 		hud.toast("Joining %s..." % Session.address)
 	else:
@@ -258,6 +318,22 @@ func _build_environment() -> void:
 	fill.shadow_enabled = false
 	fill.rotation_degrees = Vector3(-32.0, 140.0, 0.0)
 	add_child(fill)
+
+	if mobile:
+		env.ssao_enabled = false
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = false
+		env.adjustment_enabled = false
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 110.0
+		sun.directional_shadow_blend_splits = false
+		RenderingServer.directional_soft_shadow_filter_set_quality(
+			RenderingServer.SHADOW_QUALITY_HARD)
+		var vp := get_viewport()
+		vp.scaling_3d_scale = 0.7
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		vp.use_debanding = false
 
 
 func _update_sun() -> void:
@@ -375,6 +451,7 @@ func _scatter_layer(layer_name: String, mesh: Mesh, placements: Array, chunks: i
 			mmi.visibility_range_end = view_range
 			mmi.visibility_range_end_margin = view_range * 0.22
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		_chunks.append(mmi)
 		parent.add_child(mmi)
 
 
@@ -406,7 +483,7 @@ func _build_forest() -> void:
 
 	var placed := 0
 	var attempts := 0
-	while placed < TREE_TARGET and attempts < TREE_TARGET * 25:
+	while placed < _tree_target and attempts < _tree_target * 25:
 		attempts += 1
 		var x := _rng.randf_range(-ForestTerrain.HALF + 6.0, ForestTerrain.HALF - 6.0)
 		var z := _rng.randf_range(-ForestTerrain.HALF + 6.0, ForestTerrain.HALF - 6.0)
@@ -444,7 +521,7 @@ func _build_forest() -> void:
 		placed += 1
 
 	# scattered deadwood
-	for i in STUMP_TARGET:
+	for i in _stump_target:
 		var p := terrain.random_walkable_point(_rng, 12)
 		if p == Vector3.ZERO:
 			continue
@@ -480,14 +557,14 @@ func _build_ground_cover() -> void:
 	var grass := []
 	var reeds := []
 
-	for i in BUSH_TARGET:
+	for i in _bush_target:
 		var p := terrain.random_walkable_point(_rng, 10)
 		if p == Vector3.ZERO:
 			continue
 		bushes.append([_upright(p - Vector3(0, 0.1, 0), _rng.randf_range(0.0, TAU),
 			Vector3.ONE * _rng.randf_range(0.7, 1.8)), _tint(1.0, 0.18)])
 
-	for i in ROCK_TARGET:
+	for i in _rock_target:
 		var x := _rng.randf_range(-ForestTerrain.HALF + 4.0, ForestTerrain.HALF - 4.0)
 		var z := _rng.randf_range(-ForestTerrain.HALF + 4.0, ForestTerrain.HALF - 4.0)
 		var h := terrain.sample_height(x, z)
@@ -503,7 +580,7 @@ func _build_ground_cover() -> void:
 
 	var placed := 0
 	var attempts := 0
-	while placed < GRASS_TARGET and attempts < GRASS_TARGET * 6:
+	while placed < _grass_target and attempts < _grass_target * 6:
 		attempts += 1
 		var x := _rng.randf_range(-ForestTerrain.HALF + 3.0, ForestTerrain.HALF - 3.0)
 		var z := _rng.randf_range(-ForestTerrain.HALF + 3.0, ForestTerrain.HALF - 3.0)
@@ -519,7 +596,7 @@ func _build_ground_cover() -> void:
 	# reed belt in the shallows around the lake
 	var reeded := 0
 	attempts = 0
-	while reeded < REED_TARGET and attempts < REED_TARGET * 30:
+	while reeded < _reed_target and attempts < _reed_target * 30:
 		attempts += 1
 		var ang := _rng.randf_range(0.0, TAU)
 		var rad := terrain.lake_radius * _rng.randf_range(0.62, 1.12)
@@ -532,10 +609,10 @@ func _build_ground_cover() -> void:
 			Vector3.ONE * _rng.randf_range(0.8, 1.6)), _tint(1.0, 0.15)])
 		reeded += 1
 
-	_scatter_layer("Bushes", Flora.bush(), bushes, 10, BUSH_VIEW, true)
+	_scatter_layer("Bushes", Flora.bush(), bushes, 10, _bush_view, true)
 	_scatter_layer("RocksA", Flora.rock(11), rocks_a, 8, 320.0, true)
 	_scatter_layer("RocksB", Flora.rock(29), rocks_b, 8, 320.0, true)
-	_scatter_layer("Grass", Flora.grass_tuft(5, 0.34, 0.045), grass, 12, GRASS_VIEW, false)
+	_scatter_layer("Grass", Flora.grass_tuft(5, 0.34, 0.045), grass, 12, _grass_view, false)
 	_scatter_layer("Reeds", Flora.grass_tuft(6, 1.45, 0.038,
 		Color(0.20, 0.26, 0.11), Color(0.62, 0.66, 0.30)), reeds, 8, 170.0, false)
 
@@ -639,8 +716,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_tree().reload_current_scene()
 		return
 
-	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	if event is InputEventMouseButton and event.pressed and captured and player.alive:
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or player.touch_active
+	if event is InputEventMouseButton and event.pressed and captured and player.alive \
+			and not player.touch_active:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
 				if build.active:
@@ -1341,12 +1419,40 @@ func _process(delta: float) -> void:
 		_stat_timer = 0.2
 		_update_stats()
 
+	# Hide scatter chunks that are behind the camera or far away.
+	_cull_timer -= delta
+	if _cull_timer <= 0.0:
+		_cull_timer = CULL_INTERVAL
+		_cull_chunks()
+
 	if wildlife.kills != _last_kills and Session.authority():
 		_last_kills = wildlife.kills
 		hud.toast("The bear brought down a %s" % wildlife.last_kill_label.to_lower())
 
 
 ## Heading plus a pointer toward the nearest cabin you haven't searched.
+## Hide scatter chunks the camera can't see: behind it, or beyond a generous
+## distance cap. The near ring stays visible so nothing pops in when turning.
+func _cull_chunks() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var fwd := -cam.global_transform.basis.z
+	var cp := cam.global_position
+	var far_cap := 300.0 if mobile else 420.0
+	for mmi in _chunks:
+		if not is_instance_valid(mmi):
+			continue
+		var center: Vector3 = (mmi.custom_aabb as AABB).get_center()
+		var to := center - cp
+		var d := to.length()
+		var vis := d < CULL_KEEP_NEAR
+		if not vis and d < far_cap:
+			vis = fwd.dot(to / maxf(d, 0.001)) > CULL_DOT_FRONT
+		if mmi.visible != vis:
+			mmi.visible = vis
+
+
 func _compass() -> String:
 	var fwd := -player.global_transform.basis.z
 	var heading := fposmod(rad_to_deg(atan2(fwd.x, -fwd.z)), 360.0)
