@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://chbnvh8ld34ba"
-path="res://.godot/imported/road.jpg-4feb9c9108979247a4eaa0090675e084.ctex"
+uid="uid://bk5h4pmubp4wj"
+path="res://.godot/imported/flowers.png-9dbc8ae7e99119b68a3d580f77770ea1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/textures/road.jpg"
-dest_files=["res://.godot/imported/road.jpg-4feb9c9108979247a4eaa0090675e084.ctex"]
+source_file="res://assets/textures/flowers.png"
+dest_files=["res://.godot/imported/flowers.png-9dbc8ae7e99119b68a3d580f77770ea1.ctex"]
 
 [params]
 

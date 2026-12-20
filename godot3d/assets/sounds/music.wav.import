@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bsxpj63enbe57"
-path="res://.godot/imported/crash.wav-c1c6c521be9bae34e9013bbc8b5e6423.sample"
+uid="uid://c8t8h7oet5ao5"
+path="res://.godot/imported/music.wav-1289099606193b180e91147a9336c290.sample"
 
 [deps]
 
-source_file="res://assets/sounds/crash.wav"
-dest_files=["res://.godot/imported/crash.wav-c1c6c521be9bae34e9013bbc8b5e6423.sample"]
+source_file="res://assets/sounds/music.wav"
+dest_files=["res://.godot/imported/music.wav-1289099606193b180e91147a9336c290.sample"]
 
 [params]
 
